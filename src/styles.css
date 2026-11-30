@@ -122,10 +122,10 @@ input.ev-zoom:focus { outline: none; border-color: var(--ev-accent); background:
   width: var(--ev-left-w, 252px); display: flex; flex-direction: column; min-width: 0;
   border: none; background: transparent; overflow: hidden;
 }
-/* 面板高度透明,树/列表文字直接叠在画布上;同色晕影保证在杂色图纸上仍可读 */
+/* 面板高度透明,小标题/空态文字直接叠在画布上,保留同色晕影保证可读;
+ * 树行与对象行已有半透明底色,不再加晕影 —— 晕影会让字形边缘发虚
+ * (#tree-text-halo,用户反馈文档名发虚) */
 .ev-left .ev-pane-cap,
-.ev-left .ev-tree-row,
-.ev-left .ev-obj-row,
 .ev-left .ev-hint { text-shadow: 0 0 2px var(--ev-halo), 0 0 4px var(--ev-halo); }
 .ev-right {
   width: var(--ev-right-w, 296px); flex: none; display: flex; flex-direction: column; min-width: 0;
