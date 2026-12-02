@@ -9,31 +9,31 @@
 ## [0.7.15] - 2026-12-02
 
 ### Fixed
-- **窄窗口下悬浮开关与左面板之间的空隙**(#narrow-left-gap,用户反馈):左面板的实际宽度在 ≤800px 时会被 `22vw` 限制,但左缘拖拽把手与左侧悬浮开关仍按 `--ev-left-w` 定位,窗口变窄后开关会停在旧宽度位置、与面板之间留出空隙。现面板、把手与开关统一读取计算后的 `--ev-left-cur`(≤800px 时收敛到 `max(150px, 22vw)`),三者始终贴合;左侧悬浮开关**始终显示**,小窗口下左面板也不再隐藏(最小 150px),开关不会悬在空处。
+- **窄窗口面板与开关对齐**(#narrow-left-gap,用户反馈):左面板、拖拽把手与悬浮开关统一按面板实际宽度定位,窗口变窄不再留空隙,悬浮开关始终显示。
 
 ## [0.7.14] - 2026-11-30
 
 ### Fixed
-- **文档树文字发虚**(#tree-text-halo,用户反馈):左侧文档树 / 对象树的行此前带有同色晕影(`text-shadow`)以保证文字叠在图纸上可读;行加上半透明底色后,晕影只会让字形边缘发虚——选中行(蓝底白字)尤其明显。现移除树行与对象行的晕影,小标题与空态提示保留晕影。
+- **文档树文字发虚**(#tree-text-halo,用户反馈):文档树与对象树行移除同色晕影,文字恢复清晰。
 
 ## [0.7.13] - 2026-11-26
 
 ### Added
-- **GitHub Pages 在线预览**(#github-pages,用户需求):新增 `.github/workflows/pages.yml`,push 到 `main` 时自动构建单文件 `dist/index.html` 并部署到 https://easyeda.github.io/easyeda-viewer/ ;首次启用需在仓库 Settings → Pages 将 Source 设为「GitHub Actions」。在线版与 Release 流水线相互独立(不创建 tag / Release),工程仍由浏览器本地解析渲染、不发起上传。README 与开发指南补充入口与说明。
+- **GitHub Pages 在线预览**(#github-pages,用户需求):push 到 main 自动构建并部署到 https://easyeda.github.io/easyeda-viewer/ ,需在仓库 Settings → Pages 启用「GitHub Actions」来源。
 
 ## [0.7.12] - 2026-11-26
 
 ### Added
-- **图片导出 API 与命令行导出**(#image-export,用户需求):新增 `exportImage({ nodeId?, format: 'png'|'svg', scale?, width?, height?, padding?, background?, pixelRatio? })`,在**离屏** Leafer 场景中渲染任意已加载文档并返回 `{ format, width, height, blob, dataURL }`——不切换当前文档、不影响可见画布,宿主可在后台生成缩略图或评审截图。PNG 由离屏 canvas 栅格化(支持透明底与 `pixelRatio`);SVG 由场景图序列化,矩形 / 线条 / 路径 / 文字均为矢量,图片以 data URL 内嵌,文字按 Leafer 排版后的行坐标输出,对齐与基线同画布一致。新增 `listDocuments()` 列出全部可导出文档(含库符号 / 封装);接口版本 1.2.0 → 1.3.0。配套命令行 `node scripts/export.mjs <工程> [--doc …|--all --out-dir …]`:用无头 Chrome 调用同一 API,**不弹出浏览器窗口**,支持 `.epro2` / `.elibz2` / 单文档 / `.eprj3` 文件夹与 `.zip`,可 `--list`、批量导出、按 `--width` / `--height` / `--scale` / `--padding` / `--background` / `--pixel-ratio` 控制输出,适合 CI 与服务端批处理。
-- **文件夹选择改用 File System Access API**(#folder-picker-fsa,用户需求):浏览器端「打开文件夹」优先调用 `showDirectoryPicker()` 直接读取目录树,不再弹出浏览器“上传此文件夹中的全部文件”确认框;不支持该 API 的浏览器(Firefox/Safari)、被 iframe 权限策略拦截或非安全上下文时自动回退到 `webkitdirectory` 选择框,用户取消不触发回退。桌面版仍使用原生对话框。
+- **图片导出 API 与命令行导出**(#image-export,用户需求):新增离屏 `exportImage()`(PNG/SVG,接口 1.3.0)与 `scripts/export.mjs` 无头命令行导出,不弹出浏览器窗口。
+- **文件夹选择改用 File System Access API**(#folder-picker-fsa,用户需求):不再弹出“上传文件夹”确认框,不支持时自动回退 `webkitdirectory`。
 
 ### Changed
-- **加载遮罩只在必要时出现**(#elibz2-no-spinner,用户反馈):`.elibz2` 库包体量小、解析瞬时,加载库包以及打开符号 / 封装文档时不再弹出忙碌遮罩;**文档打开时仅 PCB 显示遮罩**——原理图、面板、符号 / 封装体量小、打开瞬时,不再出现转圈;工程加载仍保留遮罩。
+- **加载遮罩只在必要时出现**(#elibz2-no-spinner,用户反馈):`.elibz2`、符号/封装、原理图与面板打开时不再显示遮罩,仅 PCB 文档与工程加载保留。
 
 ## [0.7.11] - 2026-11-25
 
 ### Fixed
-- **原理图 junction 结点缺失**(#junction-cross-wire,用户反馈 C19415-REF3040AIDBZR 工程):结点圆点此前只在同一个 `WIRE` / `lineGroup` 的多段导线内部合成,而 epro2 常把 T 型连接拆成多条独立导线,结点于是全部不显示。改为按**页面全部导线几何**判定:**≥3 个线端汇聚**(T 型、四向星形)或**线端落在另一条导线中段**时画点;两条独立导线仅中段十字交叉不算连接、不画点;同一导线自交仍保留圆点。候选点去重并对导线做空间哈希分桶,全样例 smoke 渲染耗时 6.7s → 4.9s。
+- **原理图 junction 结点缺失**(#junction-cross-wire,用户反馈):结点改为按全部导线的几何关系判定,跨 `WIRE` 的 T 型连接也能正确显示圆点。
 
 ## [0.7.10] - 2026-11-17
 
