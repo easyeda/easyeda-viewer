@@ -253,14 +253,12 @@
 
 @media (max-width: 800px) {
   .ev-right { width: var(--ev-right-w, 280px); max-width: 55vw; }
-  .ev-left { max-width: 22vw; }
   .ev-title { display: none; }
   .ann-toolbar .ev-btn { font-size: 11px; padding: 6px; }
   .ann-head { padding: 9px 10px 10px; }
   .ann-list { padding: 10px; }
 }
 @media (max-width: 520px) {
-  .ev-left, .ev-resize[data-side=left] { display: none !important; }
   .ev-right { width: 230px; max-width: 60vw; }
   .ann-author { flex-wrap: wrap; }
 }
