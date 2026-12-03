@@ -39,8 +39,8 @@
         "uuid": "cb80613e63c347e58ccbc447b4a65b2a",
         "name": "Schematic1",
         "board": "0d6fdceced7bb345",
-        "version": "1796297379768",
-        "updateTime": 1796297379768
+        "version": "1796297444036",
+        "updateTime": 1796297444036
       },
       "a3f02ae8238916b9": {
         "uuid": "a3f02ae8238916b9",
@@ -57,8 +57,8 @@
         "title": "P1",
         "schematic_uuid": "cb80613e63c347e58ccbc447b4a65b2a",
         "zIndex": 1,
-        "version": "1796297379768",
-        "updateTime": 1796297379768
+        "version": "1796297444036",
+        "updateTime": 1796297444036
       },
       "7981a0a73859af77": {
         "uuid": "7981a0a73859af77",
