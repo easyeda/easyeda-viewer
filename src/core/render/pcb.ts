@@ -5,6 +5,7 @@ import type { RenderApi, RenderObject } from './layers';
 import { X, Y, P, ang, strokeOf, widthOf, xfOf, objBBox, bboxFromPts, multiPathToSvg, scalePourItems, arcPts, collectPathPts, rotateBoxPoly, textFramePoly, type BBox, type Xf } from './geom';
 import { glyphKey, glyphPathD, fontGlyphMap, GLYPH_UNIT, type FontGlyph } from './font';
 import { resolveLibGraphics } from '../model';
+import { tagPrim, primKindOfType, type PrimKind } from './prims';
 
 /** standard EasyEDA layer ids (numeric layerId used by primitives) */
 export const LAYER = {
@@ -894,6 +895,9 @@ export function renderPcb(opened: OpenedDoc, api: RenderApi): void {
     // `pathPts` 线类图元的实际路径,选中框沿路径贴合(#select-box-path)
     // `selPoly` 旋转非零图元的旋转外框四角,选中框闭合贴合(#select-box-rot)
     // `pickLayers` 通孔类对象贯穿的铜层集合,激活层过滤按集合包含(#via-pick-any-layer)
+    // 图元类别标记(#prim-visibility):按记录类型归类,供「图元显示」面板与
+    // 宿主 API 整体显隐;隐藏的图元同时不可拾取
+    tagPrim(node, primKindOfType(obj.type));
     api.addObject({ id: obj.id, rec: obj, node, label, kind, bbox: bbox ?? objBBox(obj, xf) ?? undefined, layerKey: lid, pathPts, selPoly, pickLayers });
   };
 
@@ -973,6 +977,9 @@ export function renderPcb(opened: OpenedDoc, api: RenderApi): void {
           // layerId 1) let an activated inner layer bury it (#th-pad-multilayer).
           // The color still follows the record's own face layer.
           const thPad = Number(d.hole?.width ?? 0) > 0;
+          // 封装内的焊盘既属于「焊盘」也属于「元件」:隐藏任一类都应整体消失
+          // (焊盘铜皮、钻孔、阻焊/助焊开窗、焊盘编号与网络名都要跟着走)
+          const padTags: PrimKind[] = ['pad', 'component'];
           const padGrp = padNode(d, fxf, layerColor, holeFill, {
             holeSink: (hg) => {
               const hx = Number(hg.x) || 0, hy = (flipY ? -1 : 1) * (Number(hg.y) || 0);
@@ -980,6 +987,7 @@ export function renderPcb(opened: OpenedDoc, api: RenderApi): void {
               hg.y = gy + hx * gs + hy * gc;
               // a flip negates the hole's own rotation relative to the component
               hg.rotation = (Number(target.rotation) || 0) + (flipY ? -1 : 1) * (Number(hg.rotation) || 0);
+              tagPrim(hg, padTags);
               holeLayerGroup.add(hg);
             },
             // mask openings ride their face's mask layer in world coords —
@@ -990,6 +998,7 @@ export function renderPcb(opened: OpenedDoc, api: RenderApi): void {
               mg.x = gx + mx * gc - my * gs;
               mg.y = gy + mx * gs + my * gc;
               mg.rotation = (Number(target.rotation) || 0) + (flipY ? -1 : 1) * (Number(mg.rotation) || 0);
+              tagPrim(mg, padTags);
               maskLayer(face).add(mg);
             },
             // paste openings ride their face's paste layer in world coords —
@@ -1000,6 +1009,7 @@ export function renderPcb(opened: OpenedDoc, api: RenderApi): void {
               pg.x = gx + sx * gc - sy * gs;
               pg.y = gy + sx * gs + sy * gc;
               pg.rotation = (Number(target.rotation) || 0) + (flipY ? -1 : 1) * (Number(pg.rotation) || 0);
+              tagPrim(pg, padTags);
               pasteLayer(face).add(pg);
             },
             // the pad number rides the face's label overlay in world coords,
@@ -1012,6 +1022,7 @@ export function renderPcb(opened: OpenedDoc, api: RenderApi): void {
               t.x = gx + tx * gc - ty * gs;
               t.y = gy + tx * gs + ty * gc;
               t.rotation = (Number(target.rotation) || 0) + (flipY ? -1 : 1) * (Number(t.rotation) || 0);
+              tagPrim(t, padTags);
               padNumLayer(numFace).add(t);
             },
             // in-copper net label: same world mapping as the other hoisted
@@ -1025,9 +1036,11 @@ export function renderPcb(opened: OpenedDoc, api: RenderApi): void {
               t.x = gx + tx * gc - ty * gs;
               t.y = gy + tx * gs + ty * gc;
               t.rotation = (Number(target.rotation) || 0) + (flipY ? -1 : 1) * (Number(t.rotation) || 0);
+              tagPrim(t, padTags);
               netNameLayer(numFace).add(t);
             },
           });
+          tagPrim(padGrp, padTags);
           targetFor(thPad ? LAYER.MULTI : d.layerId).add(padGrp);
           // 封装内焊盘注册为独立可拾取对象(#fp-pad-pick):点击落在焊盘上 →
           // 选中焊盘本身(焊盘 bbox 面积远小于封装 bbox,面积定胜负天然胜出,
@@ -1102,6 +1115,7 @@ export function renderPcb(opened: OpenedDoc, api: RenderApi): void {
             for (const path of ds) {
               const hole = new Path({ path, fill: holeFill });
               hole.set({ x: Number(target.x) || 0, y: Number(target.y) || 0, rotation: Number(target.rotation) || 0, scaleX: Number(target.scaleX) || 1, scaleY: Number(target.scaleY) || 1 });
+              tagPrim(hole, 'component');
               holeLayerGroup.add(hole);
             }
             break;
@@ -1189,6 +1203,7 @@ export function renderPcb(opened: OpenedDoc, api: RenderApi): void {
       if (devUuid && devUuid !== fpUuid) fp = resolveLibGraphics(opened.libs, opened.libs.get(devUuid), 'Footprint');
     }
     const g = new Group({ name: `comp:${r.id}` });
+    tagPrim(g, 'component'); // #prim-visibility:元件对象节点(不在场景树上,仅用于拾取与属性)
     g.x = X(Number(d.x ?? 0), xf);
     g.y = Y(Number(d.y ?? 0), xf);
     g.rotation = ang(Number(d.angle ?? 0));
@@ -1235,6 +1250,7 @@ export function renderPcb(opened: OpenedDoc, api: RenderApi): void {
       if (!w) {
         const lm = layerMeta.get(key);
         w = new Group({ name: `comp:${r.id}#${key}` });
+        tagPrim(w, 'component'); // 封装的丝印/外形等图元整体归「元件」
         w.x = g.x; w.y = g.y; w.rotation = g.rotation; w.scaleX = g.scaleX; w.scaleY = g.scaleY;
         const alpha = BOTTOM_ALPHA[key];
         if (alpha !== undefined) w.opacity = alpha;
@@ -1275,6 +1291,8 @@ export function renderPcb(opened: OpenedDoc, api: RenderApi): void {
         if (flipped) (t as any).scaleX = ad.reverse ? 1 : -1;
         const al = BOTTOM_ALPHA[String(ad.layerId)];
         if (al !== undefined) t.opacity = al;
+        // 位号/值等属性文本既是「文本」也属于所在「元件」,隐藏任一类都应消失
+        tagPrim(t, ['text', 'component']);
         api.layer(String(ad.layerId ?? LAYER.TOP)).add(t);
         // 属性文本参与元件拾取(#attr-pick):位号/值常落在封装框之外,元件的
         // 本体 bbox 不含它们,点这些文字此前选不中任何东西(用户反馈)。
@@ -1354,7 +1372,7 @@ export function renderPcb(opened: OpenedDoc, api: RenderApi): void {
             } as any);
             t.x = (x1 + x2) / 2; t.y = (y1 + y2) / 2;
             if (innerCopper) node.add(t); // travels with the track's layer group
-            else netNameLayer(lk === '2' ? 2 : 1).add(t);
+            else { tagPrim(t, 'track'); netNameLayer(lk === '2' ? 2 : 1).add(t); }
           }
         }
         addToLayer(d, r, node, `走线 ${r.id} ${d.netName ?? ''}`, 'track', undefined, undefined, [[x1, y1], [x2, y2]]);
@@ -1446,15 +1464,15 @@ export function renderPcb(opened: OpenedDoc, api: RenderApi): void {
         // straight into the hole layer, the pad number into the face's overlay
         const padNet = d.padNet != null ? String(d.padNet) : d.netName != null ? String(d.netName) : undefined;
         const node = padNode(d, xf, layerColor, holeFill, {
-          holeSink: (hg) => holeLayerGroup.add(hg),
-          numSink: (t) => padNumLayer(faceOf(d.layerId)).add(t),
+          holeSink: (hg) => { tagPrim(hg, 'pad'); holeLayerGroup.add(hg); },
+          numSink: (t) => { tagPrim(t, 'pad'); padNumLayer(faceOf(d.layerId)).add(t); },
           netName: padNet,
           copperColor: padNet ? netColor.get(padNet) : undefined,
-          netSink: (t) => netNameLayer(faceOf(d.layerId)).add(t),
+          netSink: (t) => { tagPrim(t, 'pad'); netNameLayer(faceOf(d.layerId)).add(t); },
           maskRule,
-          maskSink: (face, mg) => maskLayer(face).add(mg),
+          maskSink: (face, mg) => { tagPrim(mg, 'pad'); maskLayer(face).add(mg); },
           pasteRule,
-          pasteSink: (face, pg) => pasteLayer(face).add(pg),
+          pasteSink: (face, pg) => { tagPrim(pg, 'pad'); pasteLayer(face).add(pg); },
         });
         // 旋转焊盘的贴合选中框(#select-box-rot):RECT/圆头按 defaultPad 宽高
         // 绕焊盘中心转 padAngle(屏面角取负,与 rotateBox / 渲染端
@@ -1509,8 +1527,11 @@ export function renderPcb(opened: OpenedDoc, api: RenderApi): void {
         const fn = Number(layerIdOf(d));
         if (fn === LAYER.TOP || fn === LAYER.BOTTOM) {
           if (fn === LAYER.BOTTOM && node.opacity === undefined) node.opacity = BOTTOM_ALPHA['2'];
+          // 合成组 pour:1/2 不等于任何铜层 id,激活层独占过滤会把它排除 ——
+          // 补上所属铜层,激活该铜层时填充铜皮同样可点选(#pour-pick)
           addToLayer(d, r, node, `填充 ${r.id}`, 'primitive', undefined,
-            { key: fn === LAYER.TOP ? 'pour:1' : 'pour:2', name: fn === LAYER.TOP ? '顶层铺铜' : '底层铺铜' });
+            { key: fn === LAYER.TOP ? 'pour:1' : 'pour:2', name: fn === LAYER.TOP ? '顶层铺铜' : '底层铺铜' },
+            undefined, undefined, [String(fn)]);
         } else {
           addToLayer(d, r, node, `填充 ${r.id}`);
         }
@@ -1522,7 +1543,9 @@ export function renderPcb(opened: OpenedDoc, api: RenderApi): void {
         const node = new Group();
         node.add(new Ellipse({ x: cx - vd / 2, y: cy - vd / 2, width: vd, height: vd, fill: colorForNet(d.netName, layerColor(LAYER.MULTI)) }));
         // the drill goes to the topmost hole layer like pad drills
-        holeLayerGroup.add(new Ellipse({ x: cx - hd / 2, y: cy - hd / 2, width: hd, height: hd, fill: holeFill }));
+        const viaHole = new Ellipse({ x: cx - hd / 2, y: cy - hd / 2, width: hd, height: hd, fill: holeFill });
+        tagPrim(viaHole, 'via');
+        holeLayerGroup.add(viaHole);
         // solder-mask window per face: the via's own top/bottomSolderExpansion
         // (null → SOLDER rule). The -1000 sentinel = tented via (盖油), no window
         const viaOwn = (v: unknown): number | undefined =>
@@ -1535,7 +1558,9 @@ export function renderPcb(opened: OpenedDoc, api: RenderApi): void {
           if (e == null || !isFinite(e) || e <= -900) continue;
           const md = vd + 2 * e;
           if (md <= 0) continue;
-          maskLayer(face).add(new Ellipse({ x: cx - md / 2, y: cy - md / 2, width: md, height: md, fill: maskColor(face) }));
+          const viaMask = new Ellipse({ x: cx - md / 2, y: cy - md / 2, width: md, height: md, fill: maskColor(face) });
+          tagPrim(viaMask, 'via');
+          maskLayer(face).add(viaMask);
         }
         // 过孔铜环绘制挂 MULTI 组(永远在最上),但物理上贯穿全部铜层 ——
         // 拾取按 pickLayers 集合放行:激活任一铜层(含默认顶层)都能点中,
@@ -1606,8 +1631,10 @@ export function renderPcb(opened: OpenedDoc, api: RenderApi): void {
         const pn = Number(lid);
         if (pn === LAYER.TOP || pn === LAYER.BOTTOM) {
           if (pn === LAYER.BOTTOM && node.opacity === undefined) node.opacity = BOTTOM_ALPHA['2'];
+          // 同 FILL:补所属铜层,激活该铜层时铺铜可点选(#pour-pick)
           addToLayer({ layerId: lid }, r, node, `铺铜 ${r.id} ${d.netName ?? ''}`, 'primitive', undefined,
-            { key: pn === LAYER.TOP ? 'pour:1' : 'pour:2', name: pn === LAYER.TOP ? '顶层铺铜' : '底层铺铜' });
+            { key: pn === LAYER.TOP ? 'pour:1' : 'pour:2', name: pn === LAYER.TOP ? '顶层铺铜' : '底层铺铜' },
+            undefined, undefined, [String(lid)]);
         } else {
           addToLayer({ layerId: lid }, r, node, `铺铜 ${r.id} ${d.netName ?? ''}`);
         }
@@ -1867,7 +1894,10 @@ export function renderPcb(opened: OpenedDoc, api: RenderApi): void {
           bd = dist[k]; bi = k;
         }
         if (bi < 0) break;
-        ratLayer.add(new Line({ points: [pts[from[bi]][0], pts[from[bi]][1], pts[bi][0], pts[bi][1]], stroke: '#4a57d8', strokeWidth: 2.5 }));
+        // 飞线线宽按屏幕像素恒定(1px):世界单位线宽会随放大一起变粗(#ratline-const)
+        const rat = new Line({ points: [pts[from[bi]][0], pts[from[bi]][1], pts[bi][0], pts[bi][1]], stroke: '#4a57d8', strokeWidth: 1 });
+        api.addConstantStroke(rat, 1);
+        ratLayer.add(rat);
         inTree.add(bi);
         for (let k = 0; k < pts.length; k++) {
           if (inTree.has(k)) continue;

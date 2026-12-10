@@ -410,6 +410,51 @@ export class LayerListView {
   }
 }
 
+export interface PrimItem {
+  /** primitive category key (see core/render/prims) */
+  kind: string;
+  /** already-translated display name */
+  name: string;
+  /** pickable objects of this kind on the open document */
+  count: number;
+  /** selected = visible (all selected by default) */
+  show: boolean;
+}
+
+/** 图元显示(#prim-visibility):一类图元一个按钮,选中=显示,未选中=隐藏;
+ *  按钮按固定顺序自动换行排布,常用图元在前 */
+export class PrimListView {
+  constructor(private host: HTMLElement, private cb: { onToggle(kind: string, show: boolean): void }) {}
+
+  setItems(items: PrimItem[], emptyHint = ''): void {
+    this.host.innerHTML = '';
+    const box = document.createElement('div');
+    box.className = 'ev-prims';
+    for (const it of items) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ev-prim-btn' + (it.show ? ' ev-on' : '');
+      btn.dataset.kind = it.kind;
+      btn.title = t('primTip');
+      btn.setAttribute('aria-pressed', it.show ? 'true' : 'false');
+      const name = document.createElement('span');
+      name.textContent = it.name;
+      btn.append(name);
+      // the shell re-renders the whole list from its own state, so the button
+      // only reports the requested next value
+      btn.onclick = () => this.cb.onToggle(it.kind, !it.show);
+      box.appendChild(btn);
+    }
+    this.host.appendChild(box);
+    if (!items.length && emptyHint) {
+      const hint = document.createElement('div');
+      hint.className = 'ev-hint';
+      hint.textContent = emptyHint;
+      this.host.appendChild(hint);
+    }
+  }
+}
+
 export function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 }

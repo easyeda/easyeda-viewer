@@ -95,7 +95,30 @@ interface SelectMsg {
   /** single-designator shorthand */
   designator?: string | null;
 }
-type HostMsg = LoadMsg | OpenMsg | FitMsg | ThemeMsg | ChromeMsg | LangMsg | SelectMsg;
+interface PrimitivesMsg {
+  source: 'easyeda-viewer';
+  cmd: 'primitives';
+}
+interface SetPrimitiveMsg {
+  source: 'easyeda-viewer';
+  cmd: 'setPrimitive';
+  /** one kind or a list, e.g. 'pad' / ['track', 'via'] */
+  kind: string | string[];
+  visible: boolean;
+}
+interface LayersMsg {
+  source: 'easyeda-viewer';
+  cmd: 'layers';
+}
+interface SetLayerMsg {
+  source: 'easyeda-viewer';
+  cmd: 'setLayer';
+  /** one layer id or a list (ids from the `layers` query) */
+  id: string | string[];
+  visible: boolean;
+}
+type HostMsg = LoadMsg | OpenMsg | FitMsg | ThemeMsg | ChromeMsg | LangMsg | SelectMsg
+  | PrimitivesMsg | SetPrimitiveMsg | LayersMsg | SetLayerMsg;
 
 function post(event: string, payload: Record<string, unknown> = {}): void {
   window.parent?.postMessage({ source: 'easyeda-viewer', event, ...payload }, '*');
@@ -129,6 +152,16 @@ window.addEventListener('message', (e: MessageEvent) => {
     } else if (msg.cmd === 'theme') {
       viewer.setTheme(msg.theme === 'dark' ? 'dark' : 'light');
       document.documentElement.dataset.theme = msg.theme === 'dark' ? 'dark' : 'light';
+    } else if (msg.cmd === 'primitives') {
+      post('primitives-result', { primitives: viewer.listPrimitives() });
+    } else if (msg.cmd === 'setPrimitive') {
+      const ok = viewer.setPrimitiveVisible(msg.kind as never, !!msg.visible);
+      post('set-primitive-result', { kind: msg.kind, visible: !!msg.visible, ok, primitives: viewer.listPrimitives() });
+    } else if (msg.cmd === 'layers') {
+      post('layers-result', { layers: viewer.listLayers() });
+    } else if (msg.cmd === 'setLayer') {
+      const ok = viewer.setLayerVisible(msg.id, !!msg.visible);
+      post('set-layer-result', { id: msg.id, visible: !!msg.visible, ok, layers: viewer.listLayers() });
     } else if (msg.cmd === 'chrome') {
       viewer.setChrome(msg.chrome ?? {});
     } else if (msg.cmd === 'lang') {

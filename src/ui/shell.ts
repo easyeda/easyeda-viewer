@@ -12,13 +12,14 @@ import type { ProjectModel, TreeNode, OpenedDoc, Rec } from '../core/types';
 import { loadFromFiles, loadFromMap } from '../core/parse/container';
 import { LIBRARY_ARCHIVE_RE } from '../core/parse/single';
 import { openDoc, collectAttrs, resolveAttrRef, resolveLibGraphics } from '../core/model';
-import { renderDoc, pcbStackKey, type RenderObject, type RenderLayer } from '../core/render/layers';
+import { renderDoc, pcbStackKey, type RenderObject, type RenderLayer, type BBoxLike } from '../core/render/layers';
+import { PRIM_KINDS, primTagsOf, type PrimKind } from '../core/render/prims';
 import { sceneToSvg } from '../core/render/svg';
 import type { Text as LeaferText, Line as LeaferLine } from 'leafer-ui';
 import { Camera } from './camera';
 import { installAnnotations, type AnnotationController } from './annotations';
 import { setupDnd, pickFiles, pickFolder, type DndController } from './dnd';
-import { DocTreeView, ObjectListView, LayerListView, escapeHtml, type ObjectRow } from './tree';
+import { DocTreeView, ObjectListView, LayerListView, PrimListView, escapeHtml, type ObjectRow, type PrimItem } from './tree';
 import { PropsView } from './props';
 import { MeasureController } from './measure';
 import { icon, edaIcon, easyedaMark } from './icons';
@@ -87,6 +88,27 @@ export interface ExportImageResult {
   dataURL: string;
 }
 
+/** one primitive category of the open document (#prim-visibility) */
+export interface PrimitiveInfo {
+  kind: PrimKind;
+  /** localized display name */
+  name: string;
+  /** pickable objects of this kind on the open document */
+  count: number;
+  visible: boolean;
+}
+
+/** one layer of the open document (#layer-api) */
+export interface LayerInfo {
+  id: string;
+  name: string;
+  /** objects on this layer; layers with 0 objects are not listed in the panel */
+  count: number;
+  visible: boolean;
+  /** panel group: top / bottom / inner / component / other */
+  group: string;
+}
+
 export interface ShellOptions extends ShellEvents {
   /** UI theme for the chrome; default 'light'. The canvas always keeps document colors. */
   theme?: Theme;
@@ -121,6 +143,7 @@ export class Shell {
   private docTree: DocTreeView;
   private objList: ObjectListView;
   private layerList: LayerListView;
+  private primList: PrimListView;
   private props: PropsView;
   private statusEl: HTMLElement;
   private statusPosEl: HTMLElement;
@@ -136,6 +159,8 @@ export class Shell {
   private rightEl: HTMLElement;
   private layerPane: HTMLElement;
   private layerSplit: HTMLElement;
+  private primPane: HTMLElement;
+  private primSplit: HTMLElement;
 
   private theme: Theme;
   private lang: Lang;
@@ -168,6 +193,12 @@ export class Shell {
   /** 图层显隐按文档缓存(node id → 层 id → 是否可见,#layer-state):
    *  切到原理图再切回来时恢复用户之前的开关,而不是回到默认全显(用户反馈) */
   private layerStateCache = new Map<string, Map<string, boolean>>();
+  /** 图元显隐(#prim-visibility):当前文档各类图元是否可见(默认全部可见) */
+  private primVisible = new Map<PrimKind, boolean>();
+  /** 图元显隐按文档缓存(node id → 类别 → 是否可见) */
+  private primStateCache = new Map<string, Map<PrimKind, boolean>>();
+  /** 当前文档里带类别标记的节点(类别 → 节点),按类别整体显隐用 */
+  private primNodes = new Map<PrimKind, { visible: boolean }[]>();
   /** 每个文档上次的缩放比例与视图中心(#doc-view-memory):切回该文档时恢复,
    *  只有首次打开才自动适配内容 */
   private viewCache = new Map<string, { scale: number; cx: number; cy: number }>();
@@ -188,6 +219,7 @@ export class Shell {
   /** true while the object list spans the whole owning schematic, not just the open page */
   private schematicWide = false;
   private lastLayerItems: { id: string; name: string; color: string; show: boolean; count: number; group?: string }[] = [];
+  private lastPrimItems: PrimItem[] = [];
 
   constructor(host: HTMLElement, private events: ShellOptions = {}) {
     this.theme = events.theme === 'dark' ? 'dark' : 'light';
@@ -253,9 +285,22 @@ export class Shell {
         </div>
         <div class="ev-resize" data-side="right"></div>
         <aside class="ev-right">
-          <div class="ev-props-host"></div>
+          <!-- 三个可折叠分区:属性 / 图层 / 图元显示,两两之间有可拖拽的分隔线
+               (#prim-visibility,用户需求:图元显示排在图层下面,分隔线可调高度) -->
+          <div class="ev-pane ev-pane-props">
+            <div class="ev-pane-cap ev-cap-toggle"><span class="ev-twisty ev-open">${icon('chevronRight', 13)}</span><span data-i18n="paneProps"></span></div>
+            <div class="ev-props-host"></div>
+          </div>
           <div class="ev-split ev-split-h ev-hidden" data-sp="right"></div>
-          <div class="ev-pane ev-pane-layers ev-hidden"><div class="ev-pane-cap" data-i18n="paneLayers"></div><div class="ev-pane-inner"></div></div>
+          <div class="ev-pane ev-pane-layers ev-hidden">
+            <div class="ev-pane-cap ev-cap-toggle"><span class="ev-twisty ev-open">${icon('chevronRight', 13)}</span><span data-i18n="paneLayers"></span></div>
+            <div class="ev-pane-inner"></div>
+          </div>
+          <div class="ev-split ev-split-h ev-hidden" data-sp="right2"></div>
+          <div class="ev-pane ev-pane-prims ev-hidden">
+            <div class="ev-pane-cap ev-cap-toggle"><span class="ev-twisty ev-open">${icon('chevronRight', 13)}</span><span data-i18n="panePrims"></span></div>
+            <div class="ev-pane-inner"></div>
+          </div>
         </aside>
       </div>
       <div class="ev-status"><span class="ev-status-pos"></span><span class="ev-status-msg"></span><span class="ev-status-ver" title="easyeda-viewer">v${VIEWER_VERSION}</span></div>
@@ -275,6 +320,8 @@ export class Shell {
     this.rightEl = this.el.querySelector('.ev-right') as HTMLElement;
     this.layerPane = this.el.querySelector('.ev-pane-layers') as HTMLElement;
     this.layerSplit = this.el.querySelector('[data-sp="right"]') as HTMLElement;
+    this.primPane = this.el.querySelector('.ev-pane-prims') as HTMLElement;
+    this.primSplit = this.el.querySelector('[data-sp="right2"]') as HTMLElement;
     this.themeBtn = this.el.querySelector('[data-act="theme"]') as HTMLButtonElement;
     this.langBtn = this.el.querySelector('[data-act="lang"]') as HTMLButtonElement;
     this.measureBtn = this.el.querySelector('[data-act="measure"]') as HTMLButtonElement;
@@ -326,10 +373,7 @@ export class Shell {
     this.objList = new ObjectListView(this.el.querySelector('.ev-pane-objects .ev-pane-inner') as HTMLElement, { onPick: (id) => void this.pickObject(id, true) });
     this.layerList = new LayerListView(this.layerPane.querySelector('.ev-pane-inner') as HTMLElement, {
       onToggle: (id, show) => {
-        this.layerVisible.set(id, show);
-        const l = this.layers.find((x) => x.id === id);
-        if (l) l.group.visible = show;
-        this.rememberLayerState();
+        this.setLayerVisible(id, show);
       },
       // 分组批量显隐(#layer-group,用户建议):顶层/底层/内层/其他/元件各成一段,
       // 组头带"全部显示""全部隐藏"两个动作
@@ -383,6 +427,18 @@ export class Shell {
       },
     });
     this.props = new PropsView(this.el.querySelector('.ev-props-host') as HTMLElement);
+    // 图元显示按钮(#prim-visibility):点击 = 切换该类图元的显隐
+    this.primList = new PrimListView(this.primPane.querySelector('.ev-pane-inner') as HTMLElement, {
+      onToggle: (kind, show) => this.setPrimitiveVisible(kind as PrimKind, show),
+    });
+    // 三个分区的小标题可点击折叠/展开(默认全部展开)
+    for (const cap of this.el.querySelectorAll('.ev-cap-toggle')) {
+      cap.addEventListener('click', () => {
+        const pane = cap.parentElement as HTMLElement;
+        const collapsed = pane.classList.toggle('ev-collapsed');
+        cap.querySelector('.ev-twisty')?.classList.toggle('ev-open', !collapsed);
+      });
+    }
 
     this.bindToolbar();
     this.bindSplitters();
@@ -504,15 +560,34 @@ export class Shell {
         }
       });
     }
+    // in-column dividers: dragging one transfers height between the pane above
+    // and the pane below it (left column: tree | objects; right column:
+    // properties | layers | primitives), so every section can be resized
     for (const sp of this.el.querySelectorAll('.ev-split-h')) {
-      const col = (sp as HTMLElement).parentElement as HTMLElement;
-      // first child = tree pane (left) / props host (right; its class is rewritten by PropsView)
-      const top = col.children[0] as HTMLElement;
-      drag(sp as HTMLElement, (e) => {
-        const r = col.getBoundingClientRect();
-        const hgt = Math.min(Math.max(e.clientY - r.top, 60), r.height - 60);
-        top.style.flex = 'none';
-        top.style.height = hgt + 'px';
+      const el = sp as HTMLElement;
+      el.addEventListener('pointerdown', (e) => {
+        const prev = el.previousElementSibling as HTMLElement | null;
+        const next = el.nextElementSibling as HTMLElement | null;
+        if (!prev || !next) return;
+        e.preventDefault();
+        el.setPointerCapture(e.pointerId);
+        el.classList.add('ev-split-active');
+        const startY = e.clientY;
+        const hPrev = prev.getBoundingClientRect().height;
+        const total = hPrev + next.getBoundingClientRect().height;
+        const min = 44;
+        const mv = (ev: PointerEvent): void => {
+          const np = Math.min(Math.max(hPrev + (ev.clientY - startY), min), Math.max(min, total - min));
+          prev.style.flex = `0 1 ${np}px`;
+          next.style.flex = `0 1 ${total - np}px`;
+        };
+        const up = (): void => {
+          el.classList.remove('ev-split-active');
+          el.removeEventListener('pointermove', mv);
+          el.removeEventListener('pointerup', up);
+        };
+        el.addEventListener('pointermove', mv);
+        el.addEventListener('pointerup', up);
       });
     }
   }
@@ -531,6 +606,8 @@ export class Shell {
     if (this.layers.length) {
       this.layerList.setLayers(this.lastLayerItems, false);
     }
+    for (const it of this.lastPrimItems) it.name = t('prim_' + it.kind);
+    this.syncPrimItems();
     this.props.refresh();
     this.measure?.redraw(); // ruler labels re-render in the new language
     if (this.measure?.active) this.setStatus(t('measureHint'), false);
@@ -601,7 +678,7 @@ export class Shell {
   }
 
   private rightVisible(): boolean {
-    const useful = !!this.selected || this.layers.length > 0;
+    const useful = !!this.selected || this.layers.length > 0 || this.lastPrimItems.length > 0;
     return this.rightForced !== null ? this.rightForced && this.docLoaded : this.docLoaded && useful;
   }
 
@@ -630,11 +707,16 @@ export class Shell {
     this.rightEl.classList.toggle('ev-hidden', !this.rightVisible());
     (this.el.querySelector('.ev-resize[data-side="right"]') as HTMLElement).classList.toggle('ev-hidden', !this.rightVisible());
     this.statusEl.classList.toggle('ev-hidden', !this.flags.status);
-    const hasLayers = this.layers.length > 0 && (this.docKind === 'pcb' || this.docKind === 'panel' || this.docKind === 'footprint');
+    const pcbFamily = this.docKind === 'pcb' || this.docKind === 'panel' || this.docKind === 'footprint';
+    const hasLayers = this.layers.length > 0 && pcbFamily;
+    // 「图元显示」分区排在图层面板下面,两者之间的分隔线只在都显示时可拖
+    const hasPrims = this.lastPrimItems.length > 0 && pcbFamily;
     // `.ev-pane` sets display:flex, which beats the UA [hidden] rule — use the
     // !important .ev-hidden class so stale layer rows really disappear (#lib-layers)
     this.layerPane.classList.toggle('ev-hidden', !hasLayers);
     this.layerSplit.classList.toggle('ev-hidden', !hasLayers);
+    this.primPane.classList.toggle('ev-hidden', !hasPrims);
+    this.primSplit.classList.toggle('ev-hidden', !(hasLayers && hasPrims));
     this.el.querySelectorAll('[data-act="panelL"]').forEach((b) => b.classList.toggle('ev-on', this.leftVisible()));
     this.el.querySelectorAll('[data-act="panelR"]').forEach((b) => b.classList.toggle('ev-on', this.rightVisible()));
     this.el.querySelectorAll('[data-act="panelT"]').forEach((b) => b.classList.toggle('ev-on', this.flags.toolbar));
@@ -738,6 +820,7 @@ export class Shell {
     this.docLoaded = true;
     this.compRowsCache.clear();
     this.viewCache.clear();
+    this.primStateCache.clear();
     this.lastRowSig = '';
     this.welcomeEl.classList.add('ev-hidden');
     this.titleEl.innerHTML = `<b>${escapeHtml(model.name)}</b> · ${model.format}`;
@@ -809,6 +892,13 @@ export class Shell {
       for (const l of this.layers) l.group.visible = this.layerVisible.get(l.id) !== false;
       this.curNode = node;
       this.docKind = kind;
+      // 图元分类与显隐(#prim-visibility):建立类别 → 节点索引,并恢复该文档
+      // 上次的开关(默认全部显示);必须在 select(null) 之前落定
+      this.indexPrims(result.root);
+      const cachedPrims = this.primStateCache.get(node.id);
+      this.primVisible = new Map(this.lastPrimItems.map((it) => [it.kind as PrimKind, cachedPrims?.get(it.kind as PrimKind) ?? true]));
+      this.applyPrimVisibility();
+      this.syncPrimItems();
       this.syncDocBg(kind);
       // prefer what actually rendered (panel outline etc. are not data records);
       // a document viewed before restores its own zoom/center (#doc-view-memory)
@@ -1010,6 +1100,59 @@ export class Shell {
     this.layerStateCache.set(this.curNode.id, new Map(this.layerVisible));
   }
 
+  // ---------- primitive visibility (#prim-visibility) ----------
+
+  /** 建立「图元类别 → 场景节点」索引,并按可拾取对象统计各类数量 */
+  private indexPrims(root: Group): void {
+    const nodes = new Map<PrimKind, { visible: boolean }[]>();
+    const counts = new Map<PrimKind, number>();
+    const walk = (n: unknown): void => {
+      for (const k of primTagsOf(n)) {
+        const arr = nodes.get(k) ?? (nodes.set(k, []).get(k) as { visible: boolean }[]);
+        arr.push(n as { visible: boolean });
+      }
+      for (const c of (n as Group)?.children ?? []) walk(c);
+    };
+    walk(root);
+    for (const o of this.objects) for (const k of primTagsOf(o.node)) counts.set(k, (counts.get(k) ?? 0) + 1);
+    this.primNodes = nodes;
+    // 固定顺序(常用图元在前),只列当前文档里实际存在的类别
+    this.lastPrimItems = PRIM_KINDS
+      .filter((k) => nodes.has(k) || counts.has(k))
+      .map((k) => ({ kind: k, name: t('prim_' + k), count: counts.get(k) ?? 0, show: true }));
+  }
+
+  /** 把当前显隐状态刷到场景节点上;选中的图元被隐藏时同时取消选中 */
+  private applyPrimVisibility(): void {
+    // 一个节点可带多个类别标签(封装焊盘 = 焊盘 + 元件,元件属性文本 = 文本 + 元件):
+    // 任一类被隐藏即隐藏,所以按节点去重后取"所有标签都可见";按类别顺序逐个赋值
+    // 会让后处理的类别把前面隐藏的节点重新打开
+    const seen = new Set<{ visible: boolean }>();
+    for (const list of this.primNodes.values()) {
+      for (const n of list) {
+        if (seen.has(n)) continue;
+        seen.add(n);
+        n.visible = !primTagsOf(n).some((k) => this.primVisible.get(k) === false);
+      }
+    }
+    if (this.selected && this.primHiddenOf(this.selected)) this.select(null);
+  }
+
+  /** 对象所属类别中有任一类被隐藏 → 不可见也不可拾取 */
+  private primHiddenOf(o: RenderObject): boolean {
+    return primTagsOf(o.node).some((k) => this.primVisible.get(k) === false);
+  }
+
+  private rememberPrimState(): void {
+    if (this.curNode) this.primStateCache.set(this.curNode.id, new Map(this.primVisible));
+  }
+
+  /** 面板按钮与 API 共用:把状态同步回按钮(选中 = 显示) */
+  private syncPrimItems(): void {
+    for (const it of this.lastPrimItems) it.show = this.primVisible.get(it.kind as PrimKind) !== false;
+    this.primList.setItems(this.lastPrimItems, t('primEmpty'));
+  }
+
   private onTreeNode(node: TreeNode): void {
     if (!this.model) return;
     if (this.model.openables.has(node.id)) {
@@ -1042,8 +1185,12 @@ export class Shell {
         this.lastObjRows = [];
         this.lastRowSig = '';
         this.lastLayerItems = [];
+        this.primNodes = new Map();
+        this.primVisible = new Map();
+        this.lastPrimItems = [];
         this.objList.setObjects([]);
         this.layerList.setLayers([], true);
+        this.primList.setItems([], t('primEmpty'));
         this.props.setLayerNames([]);
         this.docTree.highlight(node.id);
         this.deviceNoteEl.classList.remove('ev-hidden');
@@ -1178,6 +1325,27 @@ export class Shell {
     }
   }
 
+  /**
+   * 线类图元的拾取盒 = 路径顶点的包围盒(外扩 3,与 objBBox 同口径)。圆弧的
+   * bbox 只有弦,弧背整片落在弦盒之外,拿 bbox 预过滤会点不中(#arc-pick)
+   */
+  private pathBoxes = new WeakMap<RenderObject, BBoxLike>();
+
+  private pathPickBox(o: RenderObject): BBoxLike {
+    const cached = this.pathBoxes.get(o);
+    if (cached) return cached;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const [x, y] of o.pathPts!) {
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    const b: BBoxLike = { minX: minX - 3, minY: minY - 3, maxX: maxX + 3, maxY: maxY + 3 };
+    this.pathBoxes.set(o, b);
+    return b;
+  }
+
   private onCanvasClick(e: PointerEvent): void {
     if (e.button !== 0) return; // right/middle drag only pans (#8)
     if (this.camera.didPan) return;
@@ -1243,16 +1411,18 @@ export class Shell {
     for (const o of this.objects) {
       if (!o.bbox) continue;
       if (hidden(o)) continue;
+      // 隐藏的图元类别不可拾取(#prim-visibility)
+      if (this.primHiddenOf(o)) continue;
       // 激活层独占过滤(#pick-active-layer):激活层 ∈ 对象拾取层集合(通孔类
       // 过孔/通孔焊盘贯穿全部铜层 #via-pick-any-layer)或等于对象层组即放行
       if (act && o.layerKey !== act && !o.pickLayers?.includes(act)) continue;
       const pts = o.pathPts;
       if (pts && pts.length >= 2) {
-        const b = o.pickBox ?? o.bbox;
+        const b = this.pathPickBox(o);
         if (wx < b.minX - tol || wx > b.maxX + tol || wy < b.minY - tol || wy > b.maxY + tol) continue;
         const d = segDist(pts, wx, wy);
         if (d > tol) continue;
-        const area = areaOf(o);
+        const area = (b.maxX - b.minX) * (b.maxY - b.minY);
         if (d < wireDist - 1e-9 || (d <= wireDist + 1e-9 && area < wireArea)) {
           wireDist = d; wireArea = area; wireHit = o;
         }
@@ -1396,6 +1566,73 @@ export class Shell {
       title: String(n.title ?? nodeId),
       docType: String(n.docType ?? ''),
     }));
+  }
+
+  // ---------- visibility API (#prim-visibility / #layer-api) ----------
+
+  /** primitive categories present on the open document, common ones first */
+  listPrimitives(): PrimitiveInfo[] {
+    return this.lastPrimItems.map((it) => ({
+      kind: it.kind as PrimKind,
+      name: it.name,
+      count: it.count,
+      visible: it.show,
+    }));
+  }
+
+  /**
+   * Show / hide a whole class of primitives on the open document (e.g. 'pad',
+   * 'track', 'via', 'component', 'text', 'pour'). Hidden primitives are also
+   * unpickable on the canvas. Throws on an unknown kind; kinds that the open
+   * document does not contain are accepted and simply have no effect.
+   */
+  setPrimitiveVisible(kinds: PrimKind | PrimKind[], visible: boolean): boolean {
+    const list = Array.isArray(kinds) ? kinds : [kinds];
+    if (!list.length) return false;
+    for (const k of list) {
+      if (!PRIM_KINDS.includes(k)) throw new TypeError(`unknown primitive kind: ${String(k)}`);
+      this.primVisible.set(k, !!visible);
+    }
+    this.applyPrimVisibility();
+    this.syncPrimItems();
+    this.rememberPrimState();
+    return true;
+  }
+
+  /** layers of the open document (PCB / panel / footprint) with their visibility */
+  listLayers(): LayerInfo[] {
+    return this.lastLayerItems.map((l) => ({
+      id: l.id,
+      name: l.name,
+      count: l.count,
+      visible: this.layerVisible.get(l.id) !== false,
+      group: l.group ?? 'other',
+    }));
+  }
+
+  /**
+   * Show / hide layers by id (the ids from `listLayers()`, e.g. '1' = top
+   * copper, '3' = top silk). Returns false when no listed id exists on the
+   * open document. The panel rows and the per-document state follow.
+   */
+  setLayerVisible(ids: string | string[], visible: boolean): boolean {
+    const list = Array.isArray(ids) ? ids : [ids];
+    let matched = false;
+    for (const id of list) {
+      const l = this.layers.find((x) => x.id === String(id));
+      if (!l) continue;
+      const show = !!visible;
+      this.layerVisible.set(l.id, show);
+      l.group.visible = show;
+      const it = this.lastLayerItems.find((x) => x.id === l.id);
+      if (it) it.show = show;
+      matched = true;
+    }
+    if (matched) {
+      this.layerList.setLayers(this.lastLayerItems, this.layers.length === 0);
+      this.rememberLayerState();
+    }
+    return matched;
   }
 
   /**

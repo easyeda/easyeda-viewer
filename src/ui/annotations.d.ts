@@ -1,4 +1,5 @@
-import type { Shell, Theme, ChromeFlags, ExportImageOptions, ExportImageResult } from './shell';
+import type { Shell, Theme, ChromeFlags, ExportImageOptions, ExportImageResult, PrimitiveInfo, LayerInfo } from './shell';
+import type { PrimKind } from '../core/render/prims';
 import type { Lang } from './i18n';
 
 export type AnnotationGroup = 'schematic' | 'pcb';
@@ -50,7 +51,7 @@ export interface AnnotationChange {
 }
 export interface ExportedDocument { nodeId: string; title: string; docType: string }
 export interface AnnotationApi {
-  readonly version: '1.3.0';
+  readonly version: '1.4.0';
   loadProject(files: FileList | File[], options?: {
     projectId?: string; revision?: string; user?: AnnotationUser;
     annotations?: AnnotationSnapshot | string;
@@ -84,6 +85,15 @@ export interface AnnotationApi {
   exportImage(options?: ExportImageOptions): Promise<ExportImageResult>;
   /** every openable document (sheets, PCB, library symbols…) in tree order */
   listDocuments(): ExportedDocument[];
+  /** primitive categories on the open document, common ones first (PCB family) */
+  listPrimitives(): PrimitiveInfo[];
+  /** show / hide a whole class of primitives; hidden primitives are unpickable.
+   *  Throws on an unknown kind; kinds absent from the open document have no effect. */
+  setPrimitiveVisible(kind: PrimKind | PrimKind[], visible: boolean): boolean;
+  /** layers of the open document with their visibility */
+  listLayers(): LayerInfo[];
+  /** show / hide layers by id (ids from `listLayers()`); false = no such layer */
+  setLayerVisible(id: string | string[], visible: boolean): boolean;
 }
 export interface AnnotationController { api: AnnotationApi; destroy(): void }
 export function installAnnotations(shell: Shell): AnnotationController;

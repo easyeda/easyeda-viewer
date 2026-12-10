@@ -8,7 +8,8 @@
  *   v.open('nodeId');
  *   v.destroy();
  */
-import { Shell, type Theme, type ChromeFlags, type ExportImageOptions, type ExportImageResult } from './ui/shell';
+import { Shell, type Theme, type ChromeFlags, type ExportImageOptions, type ExportImageResult, type PrimitiveInfo, type LayerInfo } from './ui/shell';
+import type { PrimKind } from './core/render/prims';
 import type { Lang } from './ui/i18n';
 import type { ProjectModel, TreeNode } from './core/types';
 import type { RenderObject } from './core/render/layers';
@@ -56,6 +57,15 @@ export interface EextViewer {
   exportImage(options?: ExportImageOptions): Promise<ExportImageResult>;
   /** every openable document (sheets, PCB, library symbols…) in tree order */
   listDocuments(): { nodeId: string; title: string; docType: string }[];
+  /** primitive categories on the open document, common ones first (PCB family) */
+  listPrimitives(): PrimitiveInfo[];
+  /** show / hide a whole class of primitives ('pad', 'track', 'via', 'component' …);
+   *  hidden primitives can no longer be picked on the canvas */
+  setPrimitiveVisible(kind: PrimKind | PrimKind[], visible: boolean): boolean;
+  /** layers of the open document with their visibility */
+  listLayers(): LayerInfo[];
+  /** show / hide layers by id (ids from `listLayers()`) */
+  setLayerVisible(id: string | string[], visible: boolean): boolean;
   destroy(): void;
 }
 
@@ -83,9 +93,13 @@ export function createViewer(host: HTMLElement, opts: CreateViewerOptions = {}):
     getModel: () => shell.getModel(),
     exportImage: (options) => shell.exportImage(options),
     listDocuments: () => shell.listDocuments(),
+    listPrimitives: () => shell.listPrimitives(),
+    setPrimitiveVisible: (kind, visible) => shell.setPrimitiveVisible(kind, visible),
+    listLayers: () => shell.listLayers(),
+    setLayerVisible: (id, visible) => shell.setLayerVisible(id, visible),
     destroy: () => shell.destroy(),
   };
 }
 
-export type { ProjectModel, TreeNode, RenderObject, Theme, ChromeFlags, Lang, ExportImageOptions, ExportImageResult };
+export type { ProjectModel, TreeNode, RenderObject, Theme, ChromeFlags, Lang, ExportImageOptions, ExportImageResult, PrimitiveInfo, LayerInfo, PrimKind };
 export type { AnnotationApi, Annotation, AnnotationSnapshot } from './ui/annotations';

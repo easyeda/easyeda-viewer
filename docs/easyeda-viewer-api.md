@@ -1,6 +1,6 @@
 # EasyEDA Viewer 集成 API
 
-适用于 `npm run build` 生成的 `dist/index.html`，批注接口版本 `1.3.0`，数据版本 `schemaVersion: 1`。
+适用于 `npm run build` 生成的 `dist/index.html`，批注接口版本 `1.4.0`，数据版本 `schemaVersion: 1`。
 
 查看器负责**解析、渲染和批注交互**；宿主系统负责**提供文件、用户身份、权限和持久化**。
 查看器不发起网络请求、不写回工程文件、不自动保存批注。
@@ -143,7 +143,7 @@ await api.open(documents[0].nodeId);
 
 | 接口 | 说明 |
 | --- | --- |
-| `version` | 接口版本，当前 `1.3.0` |
+| `version` | 接口版本，当前 `1.4.0` |
 | `loadProject(files, options)` | 加载工程，可恢复批注 |
 | `getContext()` | 读取工程、图纸列表和当前图纸 |
 | `open(nodeId)` | 打开指定图纸（异步） |
@@ -166,6 +166,10 @@ await api.open(documents[0].nodeId);
 | `fit()` | 当前图纸适配画布 |
 | `exportImage(options)` | 离屏渲染文档为 PNG / SVG（异步，不切换当前文档） |
 | `listDocuments()` | 全部可导出文档 `{ nodeId, title, docType }` |
+| `listPrimitives()` | 当前文档的图元类别（常用在前）`{ kind, name, count, visible }` |
+| `setPrimitiveVisible(kind, visible)` | 按类别显示 / 隐藏图元，隐藏后不可点选 |
+| `listLayers()` | 当前文档的图层 `{ id, name, count, visible, group }` |
+| `setLayerVisible(id, visible)` | 按图层 id 显示 / 隐藏图层 |
 
 除标注“异步”的方法外均为同步方法；同步方法可能抛异常。
 
@@ -243,6 +247,72 @@ const svg = await api.exportImage({ format: 'svg' });   // 当前文档；SVG �
 - PNG 由离屏 canvas 栅格化；SVG 由场景图序列化，矩形 / 线条 / 路径 / 文字均为矢量，图片以 data URL 内嵌，可脱离查看器单独使用。
 - SVG 文字使用记录中的字体名（缺省 `Arial, sans-serif`）；接收方缺少该字体时由系统回退，字形宽度可能略有差异。
 - 大批量导出请串行调用；一次导出会创建临时离屏渲染器，完成后自动释放。
+
+### 4.5 图元与图层显隐
+
+PCB / 面板 / 封装文档右侧面板有「图层」和「图元显示」两个可折叠分区，与下列接口共用同一份状态：界面上点一下，接口读到的 `visible` 同步变化，反之亦然。
+
+```js
+// 图元类别：常用在前（元件 / 焊盘 / 走线 / 过孔 / 文本 / 铺铜 …），只列当前文档实际存在的类别
+const prims = api.listPrimitives();          // [{ kind:'component', name:'元件', count:1230, visible:true }, …]
+api.setPrimitiveVisible('pad', false);       // 隐藏全部焊盘
+api.setPrimitiveVisible(['track', 'via'], true);  // 一次多类
+
+// 图层：id 来自 listLayers()（可能是 '1' 这样的层号，也可能是 'pn:1' 这类合成层组）
+const layers = api.listLayers();             // [{ id:'3', name:'顶层丝印层', count:203, visible:true, group:'top' }, …]
+api.setLayerVisible('3', false);             // 隐藏顶层丝印
+```
+
+| 接口 | 返回 | 说明 |
+| --- | --- | --- |
+| `listPrimitives()` | `{ kind, name, count, visible }[]` | `kind` 为固定枚举，`name` 随界面语言变化，`count` 为该类对象数 |
+| `setPrimitiveVisible(kind, visible)` | `boolean` | `kind` 可为单个或数组；未知 `kind` 抛 `TypeError`；当前文档不存在的类别返回 `false` 且无效果 |
+| `listLayers()` | `{ id, name, count, visible, group }[]` | `group` 为 `top` / `bottom` / `inner` / `component` / `other` 分组 |
+| `setLayerVisible(id, visible)` | `boolean` | `id` 可为单个或数组；没有匹配的图层时返回 `false` |
+
+`kind` 的全部取值（固定 12 类，顺序即面板与 `listPrimitives()` 的返回顺序，常用在前）：
+
+| `kind` | 中文名 | 英文名 | 覆盖的记录类型 |
+| --- | --- | --- | --- |
+| `component` | 元件 | Component | `COMPONENT`（含其封装图形、钻孔、属性文本） |
+| `pad` | 焊盘 | Pad | `PAD`（含焊盘孔、焊盘编号、网络名、阻焊 / 锡膏窗口） |
+| `track` | 走线 | Track | `LINE`、`ARC`（含走线上的网络名） |
+| `via` | 过孔 | Via | `VIA`（含过孔孔与阻焊窗口） |
+| `text` | 文本 | Text | `STRING`、`TEXT`、`ATTR` |
+| `pour` | 铺铜 | Pour | `POUR`、`POURED`、`FILL`（静态填充铜与铺铜同组） |
+| `graphic` | 图形 | Graphic | `POLY`、`RECT`、`CIRCLE`、`ELLIPSE`、`CANVAS` |
+| `dimension` | 尺寸标注 | Dimension | `DIMENSION` |
+| `image` | 图片 | Image | `OBJ`、`IMAGE` |
+| `region` | 区域 | Region | `REGION` |
+| `teardrop` | 泪滴 | Teardrop | `TEARDROP` |
+| `other` | 其他 | Other | 其余未归类的记录类型 |
+
+`group` 的全部取值（`listLayers()` 的图层分组，供宿主按面批量控制）：
+
+| `group` | 含义 |
+| --- | --- |
+| `top` | 顶层相关图层（铜皮、丝印、阻焊、锡膏、装配等） |
+| `bottom` | 底层相关图层 |
+| `inner` | 内层铜皮（信号层 / 平面层） |
+| `component` | 元件外形 / 标记层 |
+| `other` | 其余图层（多层、钻孔、板框、文档层、铺铜与编号等合成层组） |
+
+行为说明：
+
+- 图元类别是**多标签**的：封装焊盘同时属于「焊盘」和「元件」，元件属性文本同时属于「文本」和「元件」。任一标签被隐藏，节点即隐藏。
+- 隐藏的图元**不可见也不可点选**；已选中的对象所属类别被隐藏时自动取消选中。
+- 显隐状态按文档记忆：切到别的图纸再切回来，状态保持；原理图等非 PCB 文档没有图元分区，`listPrimitives()` 返回空数组。
+- 与图层显隐正交：图层隐藏时该层图元同样不可点选。
+
+iframe 消息：
+
+```js
+const frame = document.querySelector('#viewer');
+frame.contentWindow.postMessage({ source: 'easyeda-viewer', cmd: 'primitives' }, '*');
+frame.contentWindow.postMessage({ source: 'easyeda-viewer', cmd: 'setPrimitive', kind: 'pad', visible: false }, '*');
+frame.contentWindow.postMessage({ source: 'easyeda-viewer', cmd: 'layers' }, '*');
+frame.contentWindow.postMessage({ source: 'easyeda-viewer', cmd: 'setLayer', id: '3', visible: false }, '*');
+```
 
 ## 5. 按位号批量选中
 
@@ -403,6 +473,10 @@ iframe `load` 可能晚于 `ready`，直接检查 `easyedaViewer` 是否存在�
 | `theme` | `theme: 'light' \| 'dark'` | 无 |
 | `lang` | `lang: 'zh' \| 'en'` | 无 |
 | `chrome` | `chrome: { toolbar, left, right, status, annotations, logo, open, annotationToolbar, annotationPanel, components }` | 无 |
+| `primitives` | 无 | `primitives-result { primitives }` |
+| `setPrimitive` | `kind: string \| string[]`, `visible` | `set-primitive-result { kind, visible, ok, primitives }` |
+| `layers` | 无 | `layers-result { layers }` |
+| `setLayer` | `id: string \| string[]`, `visible` | `set-layer-result { id, visible, ok, layers }` |
 
 `postMessage` 不提供批注增删改，也不提供图片导出；需要这些能力时请使用同源 JS 访问 `exportImage()`，或使用命令行导出（见 `docs/development.md`）。
 
@@ -445,7 +519,7 @@ api.setTheme('dark');
 
 ## 11. 集成检查清单
 
-1. 同源 iframe 或源码集成可正常初始化，`api.version` 主版本为 `1`（当前 `1.3.0`）。
+1. 同源 iframe 或源码集成可正常初始化，`api.version` 主版本为 `1`（当前 `1.4.0`）。
 2. 工程加载后 `getContext().documents` 与 `currentDocument` 正确。
 3. 传入稳定的 `projectId` / `revision` / `user`。
 4. 新建、回复、解决、删除、撤销 / 重做均只触发一次保存通知。
@@ -456,6 +530,7 @@ api.setTheme('dark');
 9. 刷新 iframe 后重新加载并恢复数据。
 10. 模拟保存失败与并发保存，宿主显示未保存状态并提供重试。
 11. `listDocuments()` 能列出全部文档，`exportImage()` 能导出 PNG / SVG 且当前画布不变。
+12. `listPrimitives()` / `setPrimitiveVisible()` 与「图元显示」面板状态一致，隐藏后画布不可点选；`listLayers()` / `setLayerVisible()` 同理。
 
 仓库内自动化用例：`qa/annotations/`（冒烟、对抗、同源 iframe、边界、滚轮对齐）。
 这些用例不等同于宿主系统的认证、CSP、后端保存和多用户冲突验收。

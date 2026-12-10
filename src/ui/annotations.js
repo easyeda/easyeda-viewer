@@ -947,7 +947,7 @@ export function installAnnotations(shell) {
     };
   }
   const api = Object.freeze({
-    version: '1.3.0', loadProject,
+    version: '1.4.0', loadProject,
     setAnnotationsVisible,
     getAnnotationsVisible: () => state.visible,
     getContext: () => clone({ projectId: state.projectId, revision: state.revision, documents: state.documents, currentDocument: currentDocument() }),
@@ -959,6 +959,11 @@ export function installAnnotations(shell) {
     // document export (#image-export): offscreen PNG/SVG of any loaded doc
     exportImage: options => shell.exportImage(options),
     listDocuments: () => shell.listDocuments(),
+    // 图元 / 图层显隐(#prim-visibility / #layer-api):宿主用自己的按钮控制
+    listPrimitives: () => shell.listPrimitives(),
+    setPrimitiveVisible: (kind, visible) => shell.setPrimitiveVisible(kind, visible),
+    listLayers: () => shell.listLayers(),
+    setLayerVisible: (id, visible) => shell.setLayerVisible(id, visible),
     undo: () => history('undo'), redo: () => history('redo'),
     onChange: callback => {
       if (typeof callback !== 'function') throw new TypeError(t('annCallbackMustBeFunction'));
