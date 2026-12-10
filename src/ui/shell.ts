@@ -11,7 +11,7 @@ import '../styles.css';
 import type { ProjectModel, TreeNode, OpenedDoc, Rec } from '../core/types';
 import { loadFromFiles, loadFromMap } from '../core/parse/container';
 import { LIBRARY_ARCHIVE_RE } from '../core/parse/single';
-import { openDoc, collectAttrs, resolveAttrRef, resolveLibGraphics } from '../core/model';
+import { openDoc, collectAttrs, resolveAttrRef, resolveLibGraphics, filterByDocTypes, normalizeDocTypes } from '../core/model';
 import { renderDoc, pcbStackKey, type RenderObject, type RenderLayer, type BBoxLike } from '../core/render/layers';
 import { PRIM_KINDS, primTagsOf, type PrimKind } from '../core/render/prims';
 import { sceneToSvg } from '../core/render/svg';
@@ -22,7 +22,7 @@ import { setupDnd, pickFiles, pickFolder, type DndController } from './dnd';
 import { DocTreeView, ObjectListView, LayerListView, PrimListView, escapeHtml, type ObjectRow, type PrimItem } from './tree';
 import { PropsView } from './props';
 import { MeasureController } from './measure';
-import { icon, edaIcon, easyedaMark } from './icons';
+import { icon, edaIcon, easyedaMark, panelToggleIcon } from './icons';
 import { t, setLang as setI18nLang, getLang, layerLabel, type Lang } from './i18n';
 import { fmtCoord, getUnit, toggleUnit, unitSuffix, setDocScale, docScaleFor, onUnitChange } from './units';
 import { VIEWER_VERSION } from '../version';
@@ -116,6 +116,14 @@ export interface ShellOptions extends ShellEvents {
   chrome?: Partial<ChromeFlags>;
   /** UI language; default zh */
   lang?: Lang;
+  /** 只加载 / 显示这些文档类型(#doc-type-filter),如 ['PCB'];默认不过滤 */
+  docTypes?: string[];
+}
+
+/** 单次加载的选项(#doc-type-filter):docTypes 覆盖构造时的默认过滤 */
+export interface LoadOptions {
+  /** 只保留这些文档类型,如 ['PCB'];不传 = 沿用构造时的设置,空数组 = 本次不过滤 */
+  docTypes?: string[];
 }
 
 // 批注界面默认关闭(#annotations-default-off):查看器以"看图"为主,评审入口由
@@ -205,6 +213,8 @@ export class Shell {
   private destroyed = false;
 
   private docLoaded = false;
+  /** 文档类型过滤(#doc-type-filter):null = 不过滤 */
+  private docTypes: string[] | null = null;
   private docKind: 'sch' | 'pcb' | 'panel' | 'footprint' | 'other' = 'other';
   private curNode: TreeNode | null = null;
   /** opened document backing `objects` — needed for designator lookups */
@@ -226,6 +236,7 @@ export class Shell {
     this.flags = { ...FULL_CHROME, ...events.chrome };
     this.lang = events.lang === 'en' ? 'en' : 'zh';
     setI18nLang(this.lang);
+    this.docTypes = normalizeDocTypes(events.docTypes);
     // explicit ?left=/?right= pin the panels; otherwise they appear on demand
     if (events.chrome && 'left' in events.chrome) this.leftForced = !!events.chrome.left;
     if (events.chrome && 'right' in events.chrome) this.rightForced = !!events.chrome.right;
@@ -260,12 +271,12 @@ export class Shell {
         <div class="ev-canvas">
           <!-- 面板开关悬浮在画布上(#float-panel-toggles):顶部工具栏隐藏后仍有入口 -->
           <div class="ev-float-toggles ev-float-left">
-            <button class="ev-btn ev-btn-icon ev-float-btn" data-act="panelL" data-tip="tipPanelL">${icon('panelLeft')}</button>
+            <button class="ev-btn ev-btn-icon ev-float-btn" data-act="panelL" data-tip="tipPanelL">${panelToggleIcon('left')}</button>
             <button class="ev-btn ev-btn-icon ev-float-btn" data-act="components" data-tip="tipComponents">${edaIcon('symbol', 16)}</button>
           </div>
           <div class="ev-float-toggles ev-float-right">
-            <button class="ev-btn ev-btn-icon ev-float-btn" data-act="panelT" data-tip="tipPanelT">${icon('panelTop')}</button>
-            <button class="ev-btn ev-btn-icon ev-float-btn" data-act="panelR" data-tip="tipPanelR">${icon('panelRight')}</button>
+            <button class="ev-btn ev-btn-icon ev-float-btn" data-act="panelT" data-tip="tipPanelT">${panelToggleIcon('top')}</button>
+            <button class="ev-btn ev-btn-icon ev-float-btn" data-act="panelR" data-tip="tipPanelR">${panelToggleIcon('right')}</button>
           </div>
           <div class="ev-welcome">
             <div class="ev-wz">
@@ -745,7 +756,7 @@ export class Shell {
 
   // ---------- loading ----------
 
-  async loadFiles(files: File[]): Promise<void> {
+  async loadFiles(files: File[], options: LoadOptions = {}): Promise<void> {
     if (!files.length) {
       // drag delivered nothing readable (OS interception / empty drop) — say so
       // instead of the misleading "unrecognized format" parse error
@@ -764,6 +775,9 @@ export class Shell {
     }
     try {
       const model = await loadFromFiles(files);
+      // 文档类型过滤(#doc-type-filter):必须在 setModel 之前收缩,
+      // 文档树 / openables / 批注图纸列表都基于同一份模型
+      filterByDocTypes(model, options.docTypes ?? this.docTypes);
       await this.setModel(model);
     } catch (err) {
       this.fail(err);
@@ -772,14 +786,16 @@ export class Shell {
     }
   }
 
-  async loadMap(map: Map<string, Uint8Array>): Promise<void> {
+  async loadMap(map: Map<string, Uint8Array>, options: LoadOptions = {}): Promise<void> {
     const instant = [...map.keys()].every((p) => LIBRARY_ARCHIVE_RE.test(p));
     if (!instant) {
       this.showLoading(t('loadingProject'));
       await this.nextPaint();
     }
     try {
-      await this.setModel(loadFromMap(map));
+      const model = loadFromMap(map);
+      filterByDocTypes(model, options.docTypes ?? this.docTypes);
+      await this.setModel(model);
     } catch (err) {
       this.fail(err);
     } finally {
@@ -1207,7 +1223,11 @@ export class Shell {
   openNodeId(nodeId: string): boolean {
     const node = this.model?.openables.get(nodeId);
     if (!node) return false;
-    void this.openNode(node);
+    // 打开可能是异步的(大 PCB 要渲染数秒),期间再次 open 会被批注层拒绝;
+    // 统一在这里接住拒绝,避免变成未处理的 Promise 拒绝,只回状态栏提示
+    void this.openNode(node).catch((err) => {
+      this.setStatus(err instanceof Error ? err.message : String(err), true);
+    });
     return true;
   }
 

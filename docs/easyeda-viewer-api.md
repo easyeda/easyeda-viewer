@@ -1,6 +1,6 @@
 # EasyEDA Viewer 集成 API
 
-适用于 `npm run build` 生成的 `dist/index.html`，批注接口版本 `1.4.0`，数据版本 `schemaVersion: 1`。
+适用于 `npm run build` 生成的 `dist/index.html`，批注接口版本 `1.5.0`，数据版本 `schemaVersion: 1`。
 
 查看器负责**解析、渲染和批注交互**；宿主系统负责**提供文件、用户身份、权限和持久化**。
 查看器不发起网络请求、不写回工程文件、不自动保存批注。
@@ -92,6 +92,7 @@ api.onChange(({ data }) => saveAnnotations(data));
 | `revision` | 字符串，≤200 字符 | 空字符串 | 传工程版本或修订号 |
 | `user` | `{ id, name }` | 保留当前用户 | 每次加载传当前登录用户 |
 | `annotations` | `Snapshot` 或 JSON 字符串 | 不恢复 | 仅在宿主有已保存数据时传入 |
+| `docTypes` | `string[]`，如 `['PCB']` | 不过滤 | 只加载 / 显示指定类型的文档，见 3.2 |
 
 - 通过 `user` 或 `setUser` 设置用户后，批注人输入框锁定为**只读**并显示“只读”标记；未提供用户时使用本地默认用户，可手动修改。
 - `projectId` 与 `revision` 用于绑定批注数据；导入时两者必须与加载时严格一致。
@@ -105,6 +106,24 @@ const { documents, currentDocument } = api.getContext();
 // documents: 可批注图纸列表；currentDocument: 当前图纸或 null
 await api.open(documents[0].nodeId);
 ```
+
+### 3.2 只打开指定类型的文档
+
+`loadProject` 支持 `docTypes`：只保留匹配类型的文档，文档树、`listDocuments()` 与批注图纸列表（`getContext().documents`）都只剩这些文档，并默认打开其中第一个。
+
+```js
+// 只看 PCB：原理图不会出现在文档树，也不能被切到
+await api.loadProject(files, { projectId: 'PROJECT-001', docTypes: ['PCB'] });
+
+// 工程里有多个 PCB 时按标题挑
+const docs = api.listDocuments();                 // 只剩 PCB
+api.open(docs.find((d) => d.title === 'PCB2').nodeId);
+```
+
+- 取值与 `listDocuments().docType` 相同（8 种枚举，见 4.4），大小写不敏感；不传表示不过滤。
+- 没有匹配文档时查看器保持空画布，`listDocuments()` 返回空数组，由宿主决定提示方式。
+- 源码集成可在创建时固定：`createViewer(host, { docTypes: ['PCB'] })`；也可单次覆盖：`loadFiles(files, { docTypes })` / `loadMap(map, { docTypes })`。
+- 跨域 iframe 用 postMessage：`load` 带 `docTypes`，`open` 支持传 `docType` 按类型打开，`documents` 查询当前列表（见 7.2）。
 
 ## 4. 批注与导出 API
 
@@ -143,7 +162,7 @@ await api.open(documents[0].nodeId);
 
 | 接口 | 说明 |
 | --- | --- |
-| `version` | 接口版本，当前 `1.4.0` |
+| `version` | 接口版本，当前 `1.5.0` |
 | `loadProject(files, options)` | 加载工程，可恢复批注 |
 | `getContext()` | 读取工程、图纸列表和当前图纸 |
 | `open(nodeId)` | 打开指定图纸（异步） |
@@ -248,6 +267,21 @@ const svg = await api.exportImage({ format: 'svg' });   // 当前文档；SVG �
 - SVG 文字使用记录中的字体名（缺省 `Arial, sans-serif`）；接收方缺少该字体时由系统回退，字形宽度可能略有差异。
 - 大批量导出请串行调用；一次导出会创建临时离屏渲染器，完成后自动释放。
 
+`listDocuments()` 返回的 `docType` 全部取值（固定枚举，共 8 种）：
+
+| `docType` | 含义 |
+| --- | --- |
+| `SCH_PAGE` | 原理图图页 |
+| `SCH` | 原理图（整体文档） |
+| `SIMULATION_SCH` | 仿真原理图 |
+| `SIMULATION` | 仿真文档 |
+| `PCB` | PCB |
+| `PANEL` | 面板 |
+| `SYMBOL` | 符号（库预览） |
+| `FOOTPRINT` | 封装（库预览） |
+
+`getContext().documents` 只包含可批注图纸：`PCB` 与 `sch` 组（`SCH_PAGE` / `SCH` / `SIMULATION_SCH`）；面板、符号、封装和仿真文档不在其中，但它们可以通过 `listDocuments()` 查到并交给 `exportImage()` 导出。
+
 ### 4.5 图元与图层显隐
 
 PCB / 面板 / 封装文档右侧面板有「图层」和「图元显示」两个可折叠分区，与下列接口共用同一份状态：界面上点一下，接口读到的 `visible` 同步变化，反之亦然。
@@ -269,6 +303,20 @@ api.setLayerVisible('3', false);             // 隐藏顶层丝印
 | `setPrimitiveVisible(kind, visible)` | `boolean` | `kind` 可为单个或数组；未知 `kind` 抛 `TypeError`；当前文档不存在的类别返回 `false` 且无效果 |
 | `listLayers()` | `{ id, name, count, visible, group }[]` | `group` 为 `top` / `bottom` / `inner` / `component` / `other` 分组 |
 | `setLayerVisible(id, visible)` | `boolean` | `id` 可为单个或数组；没有匹配的图层时返回 `false` |
+
+图层 `id` 有两类（都以 `listLayers()` 实际返回为准）：
+
+- **文件图层**：数字字符串，如 `'1'`（顶层铜皮）、`'3'`（顶层丝印）、`'47'`（钻孔）。
+- **合成层组**：查看器按面或按用途拆分、不来自文件记录：
+
+| `id` | 含义 |
+| --- | --- |
+| `pour:1` / `pour:2` | 顶层 / 底层铺铜与填充 |
+| `pn:1` / `pn:2` | 顶层 / 底层焊盘编号 |
+| `nn:1` / `nn:2` | 顶层 / 底层网络名 |
+| `rats` | 飞线 |
+| `axes` | 原点轴线 |
+| `panel` | 面板轮廓 |
 
 `kind` 的全部取值（固定 12 类，顺序即面板与 `listPrimitives()` 的返回顺序，常用在前）：
 
@@ -466,8 +514,9 @@ iframe `load` 可能晚于 `ready`，直接检查 `easyedaViewer` 是否存在�
 
 | cmd | 参数 | 回发 |
 | --- | --- | --- |
-| `load` | `files: [{ name, dataBase64 }]` | `load-ok { count }` 或 `error` |
-| `open` | `nodeId` | `open-result { nodeId, ok }` |
+| `load` | `files: [{ name, dataBase64 }]`, `docTypes?: string[]` | `load-ok { count }` 或 `error` |
+| `open` | `nodeId`，或 `docType: string`（打开该类型第一个文档） | `open-result { nodeId, docType, ok }` |
+| `documents` | 无 | `documents-result { documents }` |
 | `fit` | 无 | 无 |
 | `select` | `designators: string[]` | `select-result { designators, matched, ok }` |
 | `theme` | `theme: 'light' \| 'dark'` | 无 |
@@ -477,6 +526,8 @@ iframe `load` 可能晚于 `ready`，直接检查 `easyedaViewer` 是否存在�
 | `setPrimitive` | `kind: string \| string[]`, `visible` | `set-primitive-result { kind, visible, ok, primitives }` |
 | `layers` | 无 | `layers-result { layers }` |
 | `setLayer` | `id: string \| string[]`, `visible` | `set-layer-result { id, visible, ok, layers }` |
+
+查看器初始化完成时主动回发 `ready { version }`；任一命令抛出异常时回发 `error { message }`（`load` 失败同样走 `error`）。
 
 `postMessage` 不提供批注增删改，也不提供图片导出；需要这些能力时请使用同源 JS 访问 `exportImage()`，或使用命令行导出（见 `docs/development.md`）。
 
@@ -519,7 +570,7 @@ api.setTheme('dark');
 
 ## 11. 集成检查清单
 
-1. 同源 iframe 或源码集成可正常初始化，`api.version` 主版本为 `1`（当前 `1.4.0`）。
+1. 同源 iframe 或源码集成可正常初始化，`api.version` 主版本为 `1`（当前 `1.5.0`）。
 2. 工程加载后 `getContext().documents` 与 `currentDocument` 正确。
 3. 传入稳定的 `projectId` / `revision` / `user`。
 4. 新建、回复、解决、删除、撤销 / 重做均只触发一次保存通知。

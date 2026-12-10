@@ -8,7 +8,7 @@
  *   v.open('nodeId');
  *   v.destroy();
  */
-import { Shell, type Theme, type ChromeFlags, type ExportImageOptions, type ExportImageResult, type PrimitiveInfo, type LayerInfo } from './ui/shell';
+import { Shell, type Theme, type ChromeFlags, type ExportImageOptions, type ExportImageResult, type PrimitiveInfo, type LayerInfo, type LoadOptions } from './ui/shell';
 import type { PrimKind } from './core/render/prims';
 import type { Lang } from './ui/i18n';
 import type { ProjectModel, TreeNode } from './core/types';
@@ -26,6 +26,9 @@ export interface CreateViewerOptions {
   chrome?: Partial<ChromeFlags>;
   /** UI language, default 'zh' */
   lang?: Lang;
+  /** 只加载 / 显示这些文档类型(#doc-type-filter),如 ['PCB'];
+   *  文档树、listDocuments() 与批注图纸列表都只保留匹配文档 */
+  docTypes?: string[];
   onSelect?(obj: RenderObject | null): void;
   onLoaded?(model: ProjectModel): void;
   onError?(err: Error): void;
@@ -34,10 +37,11 @@ export interface CreateViewerOptions {
 export interface EextViewer {
   /** Annotation data API. DM owns persistence. */
   readonly annotations: AnnotationApi;
-  /** load File[] (eprj3 folder contents, .epro2 file, or single doc files) */
-  loadFiles(files: File[]): Promise<void>;
-  /** load an already-read path→bytes map */
-  loadMap(map: Map<string, Uint8Array>): void;
+  /** load File[] (eprj3 folder contents, .epro2 file, or single doc files);
+   *  options.docTypes overrides the createViewer-level filter for this load */
+  loadFiles(files: File[], options?: LoadOptions): Promise<void>;
+  /** load an already-read path→bytes map (options as loadFiles) */
+  loadMap(map: Map<string, Uint8Array>, options?: LoadOptions): Promise<void>;
   /** open a document by tree-node id (see onLoaded model.openables) */
   open(nodeId: string): boolean;
   /** select + highlight components by designator (batch; opens a sheet page if needed).
@@ -74,6 +78,7 @@ export function createViewer(host: HTMLElement, opts: CreateViewerOptions = {}):
     theme: opts.theme,
     chrome: opts.chrome,
     lang: opts.lang,
+    docTypes: opts.docTypes,
     onSelect: opts.onSelect,
     onLoaded: opts.onLoaded,
     onError: opts.onError,
@@ -81,8 +86,8 @@ export function createViewer(host: HTMLElement, opts: CreateViewerOptions = {}):
   if (opts.files?.length) void shell.loadFiles(opts.files);
   return {
     annotations: shell.annotations.api,
-    loadFiles: (files) => shell.loadFiles(files),
-    loadMap: (map) => shell.loadMap(map),
+    loadFiles: (files, options) => shell.loadFiles(files, options),
+    loadMap: (map, options) => shell.loadMap(map, options),
     open: (nodeId) => shell.openNodeId(nodeId),
     selectByDesignators: (designators) => shell.selectByDesignators(designators),
     clearSelection: () => shell.clearSelection(),
@@ -101,5 +106,5 @@ export function createViewer(host: HTMLElement, opts: CreateViewerOptions = {}):
   };
 }
 
-export type { ProjectModel, TreeNode, RenderObject, Theme, ChromeFlags, Lang, ExportImageOptions, ExportImageResult, PrimitiveInfo, LayerInfo, PrimKind };
+export type { ProjectModel, TreeNode, RenderObject, Theme, ChromeFlags, Lang, ExportImageOptions, ExportImageResult, PrimitiveInfo, LayerInfo, PrimKind, LoadOptions };
 export type { AnnotationApi, Annotation, AnnotationSnapshot } from './ui/annotations';

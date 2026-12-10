@@ -911,6 +911,10 @@ export function installAnnotations(shell) {
     if (options.user) author(options.user);
     const entries = Array.from(files || []);
     if (!entries.length) throw new Error(t('annProvideFiles'));
+    // 文档类型过滤(#doc-type-filter):只加载指定类型(如 ['PCB'])
+    if (options.docTypes !== undefined && (!Array.isArray(options.docTypes) || !options.docTypes.every(v => typeof v === 'string'))) {
+      throw new TypeError(t('annDocTypesInvalid'));
+    }
     busy = true;
     requestedContext = context;
     const previous = shell.model;
@@ -918,7 +922,7 @@ export function installAnnotations(shell) {
     const onLoadError = event => { loadError = event.detail?.message || t('annLoadFailed'); };
     loadEvents.addEventListener('error', onLoadError);
     try {
-      await shell.loadFiles(entries);
+      await shell.loadFiles(entries, { docTypes: options.docTypes });
       if (loadError || shell.model === previous) throw new Error(loadError || t('annLoadFailedCheck'));
       if (options.user) applyUser(author(options.user), true);
     } finally {
@@ -947,7 +951,7 @@ export function installAnnotations(shell) {
     };
   }
   const api = Object.freeze({
-    version: '1.4.0', loadProject,
+    version: '1.5.0', loadProject,
     setAnnotationsVisible,
     getAnnotationsVisible: () => state.visible,
     getContext: () => clone({ projectId: state.projectId, revision: state.revision, documents: state.documents, currentDocument: currentDocument() }),

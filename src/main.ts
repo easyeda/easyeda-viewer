@@ -62,11 +62,16 @@ interface LoadMsg {
   source: 'easyeda-viewer';
   cmd: 'load';
   files: { name: string; dataBase64: string }[];
+  /** 只加载这些文档类型(#doc-type-filter),如 ['PCB'] */
+  docTypes?: string[];
 }
 interface OpenMsg {
   source: 'easyeda-viewer';
   cmd: 'open';
-  nodeId: string;
+  /** 文档节点 id;也可改用 docType 打开该类型的第一个文档 */
+  nodeId?: string;
+  /** 文档类型(如 'PCB');没有 nodeId 时按类型查找 */
+  docType?: string;
 }
 interface FitMsg {
   source: 'easyeda-viewer';
@@ -86,6 +91,10 @@ interface LangMsg {
   source: 'easyeda-viewer';
   cmd: 'lang';
   lang: Lang;
+}
+interface DocumentsMsg {
+  source: 'easyeda-viewer';
+  cmd: 'documents';
 }
 interface SelectMsg {
   source: 'easyeda-viewer';
@@ -118,7 +127,7 @@ interface SetLayerMsg {
   visible: boolean;
 }
 type HostMsg = LoadMsg | OpenMsg | FitMsg | ThemeMsg | ChromeMsg | LangMsg | SelectMsg
-  | PrimitivesMsg | SetPrimitiveMsg | LayersMsg | SetLayerMsg;
+  | DocumentsMsg | PrimitivesMsg | SetPrimitiveMsg | LayersMsg | SetLayerMsg;
 
 function post(event: string, payload: Record<string, unknown> = {}): void {
   window.parent?.postMessage({ source: 'easyeda-viewer', event, ...payload }, '*');
@@ -131,11 +140,20 @@ window.addEventListener('message', (e: MessageEvent) => {
     if (msg.cmd === 'load') {
       const map = new Map<string, Uint8Array>();
       for (const f of msg.files ?? []) map.set(f.name.replace(/\\/g, '/'), b64ToBytes(f.dataBase64));
-      viewer.loadMap(map);
+      viewer.loadMap(map, { docTypes: msg.docTypes });
       post('load-ok', { count: map.size });
     } else if (msg.cmd === 'open') {
-      const ok = viewer.open(msg.nodeId);
-      post('open-result', { nodeId: msg.nodeId, ok });
+      // open by nodeId, or by docType (first document of that type) so a
+      // cross-origin host can say "只看 PCB" without knowing node ids
+      let nodeId = msg.nodeId;
+      if (!nodeId && msg.docType) {
+        const want = String(msg.docType).trim().toUpperCase();
+        nodeId = viewer.listDocuments().find((d) => String(d.docType).toUpperCase() === want)?.nodeId;
+      }
+      const ok = !!nodeId && viewer.open(nodeId);
+      post('open-result', { nodeId: nodeId ?? null, docType: msg.docType ?? null, ok });
+    } else if (msg.cmd === 'documents') {
+      post('documents-result', { documents: viewer.listDocuments() });
     } else if (msg.cmd === 'fit') {
       viewer.fit();
     } else if (msg.cmd === 'select') {

@@ -51,10 +51,12 @@ export interface AnnotationChange {
 }
 export interface ExportedDocument { nodeId: string; title: string; docType: string }
 export interface AnnotationApi {
-  readonly version: '1.4.0';
+  readonly version: '1.5.0';
   loadProject(files: FileList | File[], options?: {
     projectId?: string; revision?: string; user?: AnnotationUser;
     annotations?: AnnotationSnapshot | string;
+    /** 只加载 / 显示这些文档类型(如 ['PCB']);文档树与图纸列表随之只剩匹配文档 */
+    docTypes?: string[];
   }): Promise<AnnotationSnapshot>;
   getContext(): AnnotationContext;
   setUser(user: AnnotationUser): AnnotationUser;

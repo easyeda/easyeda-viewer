@@ -176,6 +176,42 @@ export function collectOpenables(model: ProjectModel): void {
   walk(model.tree);
 }
 
+/** 规范化文档类型过滤参数(#doc-type-filter):去空、大写、去重;
+ *  空数组或不传返回 null(不过滤) */
+export function normalizeDocTypes(types?: readonly string[] | null): string[] | null {
+  if (!Array.isArray(types)) return null;
+  const out = [...new Set(types.map((t) => String(t ?? '').trim().toUpperCase()).filter(Boolean))];
+  return out.length ? out : null;
+}
+
+/**
+ * 按文档类型收缩工程模型(#doc-type-filter):文档树与 `openables` 只保留
+ * 指定 `docType` 的文档,`listDocuments()`、批注图纸列表随之只剩这些文档。
+ * 板与分组容器只在还有可见子文档时保留。
+ */
+export function filterByDocTypes(model: ProjectModel, types?: readonly string[] | null): void {
+  const allow = normalizeDocTypes(types);
+  if (!allow) return;
+  const allowed = new Set(allow);
+  for (const [id, n] of [...model.openables]) {
+    if (!allowed.has(String(n.docType ?? '').toUpperCase())) model.openables.delete(id);
+  }
+  const prune = (nodes: TreeNode[]): TreeNode[] => {
+    const out: TreeNode[] = [];
+    for (const n of nodes) {
+      if (n.children?.length) n.children = prune(n.children);
+      if (n.fileKey && n.uuid) {
+        // 可打开的文档节点:只保留过滤后仍在 openables 里的
+        if (model.openables.get(n.id) === n) out.push(n);
+      } else if (n.children?.length) {
+        out.push(n);
+      }
+    }
+    return out;
+  };
+  model.tree = prune(model.tree);
+}
+
 /** open a tree node: returns its segment + sibling lib segments for reference resolution */
 export function openDoc(model: ProjectModel, node: TreeNode): OpenedDoc {
   if (!node.fileKey || !node.uuid) throw new Error(`node ${node.id} is not openable`);

@@ -52,6 +52,19 @@ export function icon(name: string, size = 16): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="${size}" height="${size}" aria-hidden="true">${p}</svg>`;
 }
 
+/** 画布内悬浮面板开关图标(#float-icon-1px):24 网格缩放到 16px 时 2 单位描边
+ *  变成 1.33px 且落在整数像素上,画面发虚。这组图标直接用 16×16 网格、1px 描边,
+ *  坐标落在半像素(2.5 / 6.5 / 13.5),缩放比 1:1,直线始终是清晰的 1px。 */
+export function panelToggleIcon(kind: 'left' | 'top' | 'right', size = 16): string {
+  const divider =
+    kind === 'left'
+      ? '<path d="M6.5 2.5v11" />'
+      : kind === 'right'
+        ? '<path d="M9.5 2.5v11" />'
+        : '<path d="M2.5 6.5h11" />';
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" width="${size}" height="${size}" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="2" />${divider}</svg>`;
+}
+
 /** official EasyEDA 16x16 filled glyphs; fill follows `currentColor`. */
 const EDA_ICONS: Record<string, string> = {
  "footprint": "<path d=\"M4.5,2h7C11.776,2,12,1.776,12,1.5C12,1.224,11.776,1,11.5,1h-7C4.224,1,4,1.224,4,1.5C4,1.776,4.224,2,4.5,2z\"/><path d=\"M11.5,14h-7C4.224,14,4,14.224,4,14.5C4,14.776,4.224,15,4.5,15h7c0.276,0,0.5-0.224,0.5-0.5C12,14.224,11.776,14,11.5,14z\"/><path d=\"M1,5h3c0.552,0,1-0.448,1-1c0-0.552-0.448-1-1-1H1C0.448,3,0,3.448,0,4C0,4.552,0.448,5,1,5z\"/><path d=\"M1,9h3c0.552,0,1-0.448,1-1c0-0.552-0.448-1-1-1H1C0.448,7,0,7.448,0,8C0,8.552,0.448,9,1,9z\"/><path d=\"M5,12c0-0.552-0.448-1-1-1H1c-0.552,0-1,0.448-1,1c0,0.552,0.448,1,1,1h3C4.552,13,5,12.552,5,12z\"/><path d=\"M11,4c0,0.552,0.448,1,1,1h3c0.552,0,1-0.448,1-1c0-0.552-0.448-1-1-1h-3C11.448,3,11,3.448,11,4z\"/><path d=\"M15,7h-3c-0.552,0-1,0.448-1,1c0,0.552,0.448,1,1,1h3c0.552,0,1-0.448,1-1C16,7.448,15.552,7,15,7z\"/><path d=\"M15,11h-3c-0.552,0-1,0.448-1,1c0,0.552,0.448,1,1,1h3c0.552,0,1-0.448,1-1C16,11.448,15.552,11,15,11z\"/><circle cx=\"1.5\" cy=\"1.5\" r=\"0.75\"/>",

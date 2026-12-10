@@ -274,6 +274,7 @@ iframe/postMessage 协议(`src/main.ts` 内置桥,**已实现**;消息均带 `so
 | FR-6.3 | 嵌入配置项(URL query 与 options 双轨):`theme`、`lang`、`toolbar/left/right/status`(或 `chrome=canvas`)、初始文件 `?file=`;**已实现**,水印预留 | P1(水印) |
 | FR-6.4 | 对外演示页 `demo/`(iframe 嵌入 + API 两种用法);现阶段以 `qa/viewer.html` 承载演示 | P1 |
 | FR-6.5 | **图元 / 图层显隐 API**(#prim-visibility / #layer-api,用户需求):`listPrimitives()` / `setPrimitiveVisible(kind, visible)` 按类别控制图元显隐,`listLayers()` / `setLayerVisible(id, visible)` 按图层 id 控制图层显隐,与右侧面板共用同一状态;postMessage 同步提供 `primitives` / `setPrimitive` / `layers` / `setLayer`;接口版本 1.3.0 → 1.4.0 | P0 |
+| FR-6.6 | **只打开指定类型文档**(#doc-type-filter,用户需求):加载选项 `docTypes`(如 `['PCB']`)只保留匹配类型的文档,文档树、`listDocuments()` 与批注图纸列表随之收缩并默认打开第一个匹配文档;postMessage `load` 支持 `docTypes`、`open` 支持按 `docType` 打开、新增 `documents` 查询;接口版本 1.4.0 → 1.5.0 | P0 |
 
 ### 4.7 FR-7 诊断与空状态
 
@@ -321,7 +322,7 @@ iframe/postMessage 协议(`src/main.ts` 内置桥,**已实现**;消息均带 `so
 | FR-10.1 | **批注覆盖层**(v0.5.0 #annotations):原理图 / PCB / 面板文档上叠加独立 SVG 批注层,支持**文字、矩形框、圆形框**三类批注;批注随图纸缩放与平移,锚点贴住图元位置;批注数据与工程文件分离,不写回源文件;**批注界面默认关闭**(v0.7.6 #annotations-default-off:`chrome.annotations` 默认 `false`,评审系统传 `true` / `?annotations=1` 开启),批注数据 API 始终可用 | P1 |
 | FR-10.2 | **批注面板**(v0.5.0 #annotations-panel):右侧面板按文档列出批注,显示批注人、内容与待处理 / 已解决状态;支持回复、标记解决 / 重新打开、编辑内容与拖动调整;批注人姓名可在面板内修改;默认停在「属性 / 图层」页签,点击批注页签或使用批注工具时才切到批注面板(v0.7.2 #ann-default-props) | P1 |
 | FR-10.3 | **显隐与撤销重做**(v0.5.0 #annotations-history):工具栏一键显示 / 隐藏全部批注,显隐图标随状态切换;批注操作支持撤销 / 重做(50 步),绑定 `Ctrl+Z` / `Ctrl+Shift+Z` | P1 |
-| FR-10.4 | **导入导出与 JS API**(v0.5.0 #annotations-api):批注可导出 / 导入 JSON;`viewer.annotations`(接口版本 1.4.0,数据 schemaVersion 1)提供加载、增删改查、`onChange` 订阅与显隐控制,并通过 `easyeda-annotations-change` 事件通知变更;**位号批量选中**(v0.5.0 #select-by-designator):`selectByDesignators(designators)` 接收位号数组,按 `Designator` 精确匹配(不区分大小写)同时高亮全部命中,首个命中为主选中项;当前图纸无命中时切到命中最多的兄弟图页再高亮,返回命中的不同位号数(0=未找到);`clearSelection()` 取消全部选中;postMessage `select` 命令同步支持 `designators` 数组;接入文档见 `docs/easyeda-viewer-api.md` | P1 |
+| FR-10.4 | **导入导出与 JS API**(v0.5.0 #annotations-api):批注可导出 / 导入 JSON;`viewer.annotations`(接口版本 1.5.0,数据 schemaVersion 1)提供加载、增删改查、`onChange` 订阅与显隐控制,并通过 `easyeda-annotations-change` 事件通知变更;**位号批量选中**(v0.5.0 #select-by-designator):`selectByDesignators(designators)` 接收位号数组,按 `Designator` 精确匹配(不区分大小写)同时高亮全部命中,首个命中为主选中项;当前图纸无命中时切到命中最多的兄弟图页再高亮,返回命中的不同位号数(0=未找到);`clearSelection()` 取消全部选中;postMessage `select` 命令同步支持 `designators` 数组;接入文档见 `docs/easyeda-viewer-api.md` | P1 |
 
 ## 5. 非功能需求(NFR)
 
