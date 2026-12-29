@@ -700,15 +700,11 @@ export function renderSch(opened: OpenedDoc, api: RenderApi): void {
     const c = Math.cos(ra), s = Math.sin(ra);
     const mx = d.isMirror ? -1 : 1; // EasyEDA mirror = flip about the vertical axis through the component origin
     // rotate around the component origin (the symbol insertion point), not the
-    // bbox center; mirror/rotation order follows the drawComponent composite —
-    // R·M on Y-up pages, M·R on Y-down ones (#mirror-rot-order)
+    // bbox center. The rendered placement rotates first, then mirrors around
+    // the component's vertical axis, in both page coordinate conventions.
     const world = [[box.minX, box.minY], [box.maxX, box.minY], [box.maxX, box.maxY], [box.minX, box.maxY]].map(([x, y]) => {
-      if (!xf.flip) {
-        const rx = x * c - y * s, ry = x * s + y * c;
-        return [gx + rx * mx, gy + ry] as [number, number];
-      }
-      const lx = x * mx, ly = y;
-      return [gx + lx * c - ly * s, gy + lx * s + ly * c] as [number, number];
+      const rx = x * c - y * s, ry = x * s + y * c;
+      return [gx + rx * mx, gy + ry] as [number, number];
     });
     return { bbox: bboxFromPts(world), poly: world };
   }
@@ -985,44 +981,29 @@ export function renderSch(opened: OpenedDoc, api: RenderApi): void {
         }
       }
     }
-    // Keep the format-specific mirror composition (#mirror-rot-order): R·M on
-    // Y-up pages, M·R on legacy Y-down pages (mirror wraps the rotation group).
-    // Placement angles convert via ang() in either convention: the Y-up
-    // migration negates coordinates, not component rotation.
-    let target = g;
+    // EasyEDA applies placement rotation before its mirror flag. Keep the
+    // mirror on the outer group and rotation on its child so the order is M·R.
+    // This matters for rotated mirrored symbols whose pin direction is not
+    // invariant under the two operations.
     const rot = ang(d.rotation ?? 0, xf);
-    if (xf.flip) {
-      g.rotation = rot;
-      if (d.isMirror) g.scaleX = -1;
-    } else {
-      if (d.isMirror) g.scaleX = -1;
-      const rotG = new Group({ rotation: rot });
-      g.add(rotG);
-      target = rotG;
-    }
+    if (d.isMirror) g.scaleX = -1;
+    const target = new Group({ rotation: rot });
+    g.add(target);
     page.add(g);
     if (sym) {
       drawSymbolPart(target, sym, String(d.partId ?? ''), 0, 0, 0, false, rot, isBorder && !titleBlockEnabled, gray, titleValues, !!d.isMirror);
-      //        ^ rotation stays 0 — the component rotation lives on the outer
-      //          chain; `rot` only cancels itself for pin text (antiRot)
+      //        ^ rotation stays 0 — the component rotation lives on `target`;
+      //          `rot` only cancels itself for pin text (antiRot)
       // 符号库里的属性坐标是**符号局部坐标**(相对元件原点),作实例缺失定位的
-      // 回退时必须走与符号图元同一条变换链落到页面坐标(#netflag-lib-attr):
-      // 与 ncAnchor 的 pin 端点映射同一套 R·M / M·R 共轭 + 平移
+      // 回退时必须走与符号图元同一条变换链落到页面坐标(#netflag-lib-attr)
       const libSxf = xfOf(sym.canvas, isUpSegment(sym));
       const libToWorld = (lx: number, ly: number): [number, number] => {
         const lx0 = X(lx, libSxf), ly0 = Y(ly, libSxf);
         const ra = (ang(Number(d.rotation ?? 0), xf) * Math.PI) / 180;
         const c = Math.cos(ra), sn = Math.sin(ra);
-        let ddx: number, ddy: number;
-        if (xf.flip) {
-          const mx = d.isMirror ? -lx0 : lx0;
-          ddx = mx * c - ly0 * sn;
-          ddy = mx * sn + ly0 * c;
-        } else {
-          const rx = lx0 * c - ly0 * sn, ry = lx0 * sn + ly0 * c;
-          ddx = d.isMirror ? -rx : rx;
-          ddy = ry;
-        }
+        const rx = lx0 * c - ly0 * sn, ry = lx0 * sn + ly0 * c;
+        const ddx = d.isMirror ? -rx : rx;
+        const ddy = ry;
         return [X(Number(d.x ?? 0), xf) + ddx, Y(Number(d.y ?? 0), xf) + ddy];
       };
       drawComponentAttrs(g, attrs, sym, String(d.partId ?? ''), { gray, hideAll: isBorder && !titleBlockEnabled, libToWorld });
