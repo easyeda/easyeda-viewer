@@ -1058,11 +1058,6 @@ export function renderSch(opened: OpenedDoc, api: RenderApi): void {
     const varMap: Record<string, string> = { ...metaAttrs };
     for (const a of attrs) { const k = String(a.data.key ?? ''); if (k && a.data.value != null) varMap[k] = String(a.data.value); }
     if (devSeg?.meta?.title) varMap.Device = String(devSeg.meta.title);
-    // description tokens only feed the legacy synthesis fallback below
-    // ("32.768kHz ±20ppm 12.5pF" → "32.768kHz")
-    const descText = String(metaAny?.description ?? metaAny?.attributes?.['LCSC Part Name'] ?? '');
-    const tokenRe = /^\d+(\.\d+)?([kKmMµunp])?(F|Ω|V|H)Z?$/i;
-    const firstToken = descText.split(/\s+/).find((t) => tokenRe.test(t)) ?? '';
     const grayColor = opts.gray ? '#999999' : null;
     const defaultColor = (key: string) => grayColor ?? (key === 'NET' || key === 'Global Net Name' ? '#0000ff' : '#000000');
     type Item = { key: string; label: string; a: Rec; def: Rec | null; pos: [number, number]; libPos: boolean };
@@ -1124,8 +1119,6 @@ export function renderSch(opened: OpenedDoc, api: RenderApi): void {
     // power flags carry the net in both 'Name' and 'Global Net Name' at the same
     // spot; EasyEDA paints it once — keep the blue Global Net Name copy
     const gnn = items.find((i) => i.key === 'Global Net Name');
-    let sawNetText = false;
-    let desPos: [number, number] | null = null;
     for (const it of items) {
       if (it.key === 'Name' && gnn && gnn.label === it.label) continue;
       const ad = it.a.data;
@@ -1149,15 +1142,6 @@ export function renderSch(opened: OpenedDoc, api: RenderApi): void {
         t.y = Y(it.pos[1], xf);
       }
       if (typeof ad.rotation === 'number' && ad.rotation) t.rotation = ang(ad.rotation, xf);
-      if (it.key === 'Designator') desPos = [t.x, t.y];
-      if (it.key === 'Name' || it.key === 'Value' || it.key === 'Design Value' || it.key === 'NET' || it.key === 'Global Net Name') sawNetText = true;
-      page.add(t);
-    }
-    // legacy fallback for libraries without positioned attributes: derive a
-    // value token from the device description so the part still shows one
-    if (!sawNetText && !suffix && firstToken && desPos) {
-      const t = new Text({ text: firstToken, fontSize: 8, fill: grayColor ?? '#0000ff', textAlign: 'left', verticalAlign: 'top', autoSizeAlign: true });
-      t.x = desPos[0]; t.y = desPos[1] + 8;
       page.add(t);
     }
   }

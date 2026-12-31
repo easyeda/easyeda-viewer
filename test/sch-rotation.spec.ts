@@ -212,6 +212,43 @@ describe('schematic placement rotations', () => {
     expect(texts).not.toContain('10uF');
   });
 
+  it('does not synthesize a value token from device description or LCSC part name', () => {
+    const sym = segment('xtal-sym', 'SYMBOL', [
+      rec('PIN', 'p', { partId: 'p', x: -20, y: 0, length: 10, rotation: 0 }),
+    ], true);
+    const dev = segment('xtal-dev', 'DEVICE', [], true, {
+      description: 'DEMO 12V',
+      attributes: { 'LCSC Part Name': 'YSX530GA 8MHZ 2P' },
+    } as any);
+    const self = segment('sheet', 'SCH_PAGE', [
+      // Y1: Value/Name explicitly hidden, only the designator is painted
+      rec('COMPONENT', 'c1', { partId: 'p', x: 100, y: 100, rotation: 0 }),
+      rec('ATTR', 's1', { parentId: 'c1', key: 'Symbol', value: 'xtal-sym' }),
+      rec('ATTR', 'd1', { parentId: 'c1', key: 'Device', value: 'xtal-dev' }),
+      rec('ATTR', 'des1', { parentId: 'c1', key: 'Designator', value: 'Y1',
+        x: 100, y: 108, rotation: 0, align: 'LEFT_MIDDLE', valueVisible: true }),
+      rec('ATTR', 'v1', { parentId: 'c1', key: 'Value', value: '8MHz',
+        x: 100, y: 120, rotation: 0, valueVisible: false }),
+      rec('ATTR', 'n1', { parentId: 'c1', key: 'Name', value: '8MHz',
+        x: 100, y: 124, rotation: 0, valueVisible: false }),
+      // Y2: the same device with an explicitly visible Value keeps its 8MHz
+      rec('COMPONENT', 'c2', { partId: 'p', x: 160, y: 100, rotation: 0 }),
+      rec('ATTR', 's2', { parentId: 'c2', key: 'Symbol', value: 'xtal-sym' }),
+      rec('ATTR', 'd2', { parentId: 'c2', key: 'Device', value: 'xtal-dev' }),
+      rec('ATTR', 'des2', { parentId: 'c2', key: 'Designator', value: 'Y2',
+        x: 160, y: 108, rotation: 0, align: 'LEFT_MIDDLE', valueVisible: true }),
+      rec('ATTR', 'v2', { parentId: 'c2', key: 'Value', value: '8MHz',
+        x: 160, y: 112, rotation: 0, align: 'LEFT_MIDDLE', valueVisible: true }),
+    ], true);
+    const { page } = render(self, [sym, dev]);
+    const texts = walk(page).map(n => n.text).filter(Boolean);
+    expect(texts).toContain('Y1');
+    expect(texts).toContain('Y2');
+    expect(texts).not.toContain('12V');
+    expect(texts).not.toContain('8MHZ');
+    expect(texts.filter(t => t === '8MHz')).toHaveLength(1);
+  });
+
   it('rotates bitmap objects around their top-left anchor', () => {
     // TSchObj rotation pivots on (startX, startY); a 180° image must land on
     // the opposite side of that corner, not stay centered on itself
